@@ -241,3 +241,55 @@ Run at the user's request, 2026-12-23. **No answer key exists.**
 **User review (2026-12-23):** the moved cues "look pretty spot on". Finishing the show from the repaired copy would take **about 30 minutes**, against **7 hours** to reprogram from scratch. The user's estimate excludes programming the genuinely new music (the 211 s gap), which has to be done either way.
 
 **Verdict: PASS.** The core value is demonstrated on a real show with a real re-edit that included reordering and replaced songs.
+
+### 2d. Desktop GUI stack (D-031), from the researcher on 2026-12-24
+**Ranking:**
+1. **PySide6 + Briefcase.** Keeps the Python engine, and Qt has drag-and-drop and a native Save dialog. Expected download about 60–90 MB (a guess, not measured).
+2. **Rust engine + Tauri.** Installer about 5–15 MB, but there's no chroma/CENS crate, so the engine has to be hand-ported and checked against the Python prototype.
+3. **Tauri + Python sidecar.** Two runtimes and nested signing.
+4. **Electron + Python sidecar.** Largest, with the most to maintain.
+
+**Facts:**
+- soundfile wheels bundle libsndfile with MP3 support ([PyPI](https://pypi.org/project/soundfile/)).
+- Notarising PyInstaller output and universal2 builds has reported failures ([Apple forum 769701](https://developer.apple.com/forums/thread/769701)).
+- EV certificates no longer bypass SmartScreen, so plan on Azure Artifact Signing ([MS Learn](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)).
+- Symphonia decodes MP3 in pure Rust under MPL-2.0 ([GitHub](https://github.com/pdeljanov/Symphonia)).
+- PySide6 is LGPLv3: keep Qt dynamically linked (no onefile).
+
+**Open:** a one-hour packaging spike (signed, notarised build of numpy + scipy + PySide6 on macOS arm64) would settle the main risk. Confidence: medium-high on the ranking, medium on sizes.
+
+**Critic on the stack claim (2026-12-24): holds with conditions.**
+- "Keeping the engine" isn't a real advantage, because the engine is rewritten anyway (CLAUDE.md). Python keeps the language and numpy, and the spike can serve as a test reference for any port.
+- No evidence yet that Briefcase notarises numpy/scipy, builds for Intel or universal2, or produces a Windows MSI. Sizes are guesses.
+- Windows signing (SmartScreen; Azure Artifact Signing may be limited for individual developers) applies to every stack, so it doesn't decide the choice. Still a release blocker to check.
+- Packaging could be deferred: the first user can run it from source. The GUI is swappable because the engine is GUI-independent.
+
+**Fact (grep of `spikes/`):** the spikes import `librosa`, `scipy.signal.resample_poly`, `soundfile` and `numpy`. librosa pulls in numba/llvmlite, which is heavy and harder to sign. *Guess:* a production engine could drop librosa (hand-written chroma/CENS on numpy) and probably scipy too.
+
+**Packaging spike proposal:** a signed, notarised macOS build (arm64 plus Intel or universal2) and a Windows MSI of a minimal PySide6 + numpy + soundfile app, on clean machines, with measured sizes. Pass: both install without Python and the macOS build passes notarisation; size under 150 MB.
+
+### Spike 4: wrong-pair check for the low-match warning (`spikes/04-wrong-pairs/`, 2026-12-25)
+**Question:** what share of the Old Mix does the engine "find" when the New Mix is the wrong file? This sets D-044's threshold.
+
+**Method:** the spike 1 engine was run unchanged on two real pairs and six unrelated pairs, using the user's audio in `samples/` and `~/Downloads`, read only. Each pair took 4–10 s.
+
+| Pair | Old Mix found | Matched segments (longest) |
+|---|---|---|
+| Real: Jhalak → Performance (heavy re-edit) | **56.7%** | 10 (77 s) |
+| Real: Performance 632 s → mp3cut 553 s (trim) | **92.2%** | 1 (553 s) |
+| Wrong: Performance → Oh Wonder | 1.6% | 3 (7.4 s) |
+| Wrong: Performance → Migos | 0.0% | 0 |
+| Wrong: Performance → Flight's Booked | 0.0% | 0 |
+| Wrong: Jhalak → LONGS4U | 0.0% | 0 |
+| Wrong: Oh Wonder → Performance | 1.3% | 1 (3.4 s) |
+| Wrong: Migos → Jhalak | 0.0% | 0 |
+
+**Result:**
+- Wrong files score at most 1.6% and leave only short stray segments.
+- Real re-edits score at least 56.7%.
+- **25% sits far from both, so D-044 stands.**
+
+**Caveats:**
+- These are only 6 wrong pairs, all unrelated songs.
+- The likeliest real mistake, picking the wrong *revision* of the same mix, scores high. That is correct, because it is a re-edit, and only the user can catch it. The summary should show the New Mix's file name.
+- The engine loaded the 632 s MP3 as 600.0 s long. A decode-length quirk to check in M1 (MP3 length from soundfile against the true length).

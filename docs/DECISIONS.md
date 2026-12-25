@@ -1,12 +1,13 @@
 # DECISIONS
 
-## Resume here (state at 2026-12-23)
+## Resume here (state at 2026-12-25)
 - **Discovery steps 1–3 are done** (see `.claude/skills/project-discovery/SKILL.md`). All five unproven items are resolved or low risk: RESEARCH §1 table.
 - Key evidence:
   - Spike 1 passed all 8 criteria.
   - Spike 2: 127/127 cues survived a QLC+ re-save.
   - Spike 3 repaired a real show (FFNight, Jhalak → Performance Mix). The user judged it "spot on": about 30 min to finish, against 7 h reprogramming.
-- **Next: step 4, grilling**, which the user starts with `/grill-with-docs`. Ask one question at a time, each with a recommendation, the trade-offs, and whether it can be undone. Then step 5 (critic, only for costly decisions) and step 6 (build/change/stop, then SPEC.md).
+- **Step 4 (grilling) is done: six rounds, D-017 to D-048, awaiting the user's confirmation of shared understanding.** ADRs written: `docs/adr/0001` (D-012), `0002` (D-041). Next: then step 6 (build/change/stop, then SPEC.md). The costly stack decision (D-041) has already been through the critic.
+- ~~Next: step 4, grilling~~, which the user starts with `/grill-with-docs`. Ask one question at a time, each with a recommendation, the trade-offs, and whether it can be undone. Then step 5 (critic, only for costly decisions) and step 6 (build/change/stop, then SPEC.md).
 - Planned first grilling questions, in order:
   1. Who is it for: just the user, or other designers too?
   2. What does the repaired file do with flagged and cut cues? (the spike used muted tracks, D-015)
@@ -34,19 +35,61 @@ Format: ID | decision | reason | reversible? | status | decided-by
 - **D-010 | Spike 1 counts criterion 8 on the pair it was proposed for (632 s mix → 553 s cut). The Jhalak pair is reported separately as unverified.** Reason: criterion 8 assumed mostly shared material; the Jhalak pair has replaced songs, so its coverage measures the edit, not the engine. Reversible: yes. Status: accepted. By: assistant.
 - **D-011 | Spike 1 verdict: PASS. Proceed to spike 2 (.qxw round trip) before a build/change/stop recommendation.** Reason: RESEARCH §3. Reversible: yes. Status: accepted. By: assistant.
 
-- **D-012 | The repair tool writes .qxw by text-level edits of Show/Track/ShowFunction and the Audio function only. Everything else is passed through byte-for-byte, and the file is never re-saved through QLC+.** Reason: spike 2 showed a QLC+ re-save rewrote the DMX patch, paths and VC XML. Reversible: yes. Status: proposed. By: assistant.
+- **D-012 | The repair tool writes .qxw by text-level edits of Show/Track/ShowFunction and the Audio function only. Everything else is passed through byte-for-byte, and the file is never re-saved through QLC+.** Reason: spike 2 showed a QLC+ re-save rewrote the DMX patch, paths and VC XML. Reversible: yes. Status: accepted (2026-12-24). By: user.
 - **D-013 | Read the new audio's length from the file to the millisecond (not rounded) for the audio item's Duration.** Reason: QLC+ recomputes it on load (spike 2, side effect 3). Reversible: yes. Status: accepted. By: assistant.
 
 - **D-014 | Spike 3 (end-to-end repair of FFNight) was run without separately approved pass/fail criteria.** Reason: the user asked for the test and an output directly; there's no answer key, so it is judged by the user's review plus the independent Legends Finale check. Reversible: n/a. Status: accepted. By: user request.
-- **D-015 | Spike-only choice: put flagged cues on a muted "FLAGGED - review" track at proposed times, and cut cues on a muted "CUT" track at their original times.** Reason: keeps the show safe to play, keeps nothing hidden, and reuses spike 2's proven muted-track edit. Reversible: yes; the product behaviour is a grilling question. Status: accepted for the spike. By: assistant.
+- **D-015 | Spike-only choice: put flagged cues on a muted "FLAGGED - review" track at proposed times, and cut cues on a muted "CUT" track at their original times.** Reason: keeps the show safe to play, keeps nothing hidden, and reuses spike 2's proven muted-track edit. Reversible: yes; the product behaviour is a grilling question. Status: superseded by D-019 for the product. By: assistant.
 
 - **D-016 | Discovery steps 1–3 are complete. All five unproven items are resolved or low risk (RESEARCH §1); next is step 4, grilling.** Status: accepted. By: assistant.
 
+### Grilling round 1 (2026-12-24, `/grill-with-docs`)
+- **D-017 | The MVP is for the user first and other QLC+ designers later; it supports .qxw (QLC+ Show Manager) only.** Avoid choices that block sharing later (hardcoded paths, platform-only decoding). Reversible: yes. Status: accepted. By: user.
+- **D-018 | Cut cues (music entirely gone) are left out of the repaired show and listed only in the report.** Reason: user decision. Reversible: yes. Status: accepted. By: user.
+- **D-019 | Flagged cues go on their own muted track, at their proposed new times.** Reason: never fire unreviewed, never hidden. Reversible: yes. Status: accepted. By: user.
+- **D-020 | The repaired .qxw references the New Mix by a relative path; warn when the output is not saved next to the audio.** Reason: survives moving the folder. Reversible: yes. Status: accepted. By: user.
+- **D-021 | Vocabulary in `GLOSSARY.md`: Show, Cue, Old Mix, New Mix, Repair, Music Map, Gap, and three cue outcomes Moved/Cut/Flagged. Spike 3's "near_edit" folds into Flagged with a reason.** Reversible: yes. Status: accepted. By: user.
+
+### Grilling round 2 (2026-12-24)
+- **D-022 | Cut cues leave the timeline only; their Scene or Chaser stays in the file untouched.** Reversible: yes. Status: accepted. By: user.
+- **D-023 | Form: a small desktop GUI app; the user drags in the show and the New Mix. Usable by other designers later.** The engine stays separate from the GUI and from the file format (CLAUDE.md). Reversible: costly (it shapes the stack). Status: accepted. By: user.
+- **D-024 | The Old Mix is the file behind the audio cue on the chosen Show's timeline. The app refuses with a plain-language reason when there is no audio cue, when audio cues overlap, or when the audio file is missing. A file with several Shows is scanned on load and the user picks the Show.** Reversible: yes. Status: accepted. By: user.
+- **D-025 | Add a new Audio function for the New Mix, point the timeline's audio cue at it, and keep the old Audio function unused.** Reversible: yes. Status: accepted. By: user.
+- **D-026 | Gaps are reported only; nothing is added to the timeline for them.** Reversible: yes. Status: accepted. By: user.
+- **D-027 | A Flagged cue that straddles an edit is trimmed at the edit point (both directions).** Reversible: yes. Status: accepted. By: user.
+- **D-028 | Output goes to the New Mix's folder by default; the user names it in the GUI. Name collisions and replace prompts are left to the OS save dialog.** Reversible: yes. Status: accepted. By: user.
+
+### Grilling round 3 (2026-12-24)
+- **D-029 | Several non-overlapping Audio Cues are supported: the Old Mix is their audio stitched in timeline order, with silence between them. The repaired show replaces them with one Audio Cue for the New Mix.** Refines D-024 (overlap still refuses). Reversible: yes. Status: accepted. By: user.
+- **D-030 | The new Audio Cue starts at the timeline position where the (first) old Audio Cue started.** Reversible: yes. Status: accepted. By: user.
+- **D-031 | Target macOS and Windows; Linux best effort.** The GUI toolkit choice is costly: researcher, then critic, then the user. Reversible: costly. Status: accepted. By: user.
+- **D-032 | The save step refuses a path that is the original show or either audio file.** Reason: CLAUDE.md, originals are never modified. Reversible: yes. Status: accepted. By: user.
+- **D-033 | "Cue" means a lighting item only; "Audio Cue" is the timeline item that plays music (GLOSSARY).** Reversible: yes. Status: accepted. By: user.
+- **D-034 | After Repair the app shows a summary (counts; Flagged and Cut cues with times and reasons; Gaps) before saving, and saves a report next to the repaired show as `<name> - report`.** Reversible: yes. Status: accepted. By: user.
+
+### Grilling round 4 (2026-12-25)
+- **D-035 | Cues outside the music. Before the first Audio Cue: keep the offset from the new Audio Cue start (Moved). After the Old Mix ends: keep the offset from the New Mix end (Moved if the old ending survives as the new ending, else Flagged). In silence between stitched Audio Cues: always Flagged, proposed from the preceding song's end.** Reason: the user can't say whether a between-song cue belongs to the song before or after it. Reversible: yes. Status: accepted. By: user.
+- **D-036 | Old Mix music used more than once in the New Mix: place its Cues at every occurrence (as Moved, noted in the report).** Reversible: yes. Status: accepted. By: user.
+- **D-037 | All Flagged cues go on one muted Flagged Track at their proposed times (as spike 3). The user deletes or moves the wrong ones, then unmutes the track.** Refines D-019. Reversible: yes. Status: accepted. By: user.
+- **D-038 | Locked cues are moved, and every Cue in the repaired show is written unlocked, so the user re-locks after checking.** Reversible: yes. Status: accepted. By: user.
+- **D-039 | Overlapping Moved cues are left as placed and listed in the report as warnings.** Reversible: yes. Status: accepted. By: user.
+- **D-040 | The saved report is a single self-contained HTML file.** Reason: opens on any Mac or Windows machine with no extra app; readable by non-technical designers. Reversible: yes. Status: accepted. By: assistant.
+
+### Grilling round 5 (2026-12-25)
+- **D-041 | GUI stack: PySide6, run from source for the MVP. A packaging spike (signed macOS build plus Windows installer on clean machines, under 150 MB, no Python needed) comes before distribution. Fallback: Rust engine plus Tauri.** Reason: RESEARCH §2d plus critic; the engine stays GUI-independent, so only the thin GUI and build are at risk. Reversible: moderate. Status: accepted. By: user.
+- **D-042 | Milestones: M1 engine (format-free, tested on spike 1 cases plus both real pairs); M2 .qxw read and write (D-012, D-022 to D-039, FFNight end to end); M3 GUI from source; M4 packaging spike, then signed installers.** Reversible: yes. Status: accepted. By: user.
+- **D-043 | Speed changes are matched within ±10%; beyond that, music is unmatched and the report says so.** Reversible: yes. Status: accepted. By: user.
+- **D-044 | Low-match warning: if less than 25% of the Old Mix is found in the New Mix, warn prominently before saving ("is this the right New Mix?"); never refuse. A fixed default, not a user control.** Reason: the user asked for a sensible general number. A wrong file should score near 0%; Jhalak, a legitimate heavy re-edit, scored about 55%. 25% separates the two with margin, and the threshold doesn't affect how cues are placed. Revisit with more real pairs. **Measured (spike 4, RESEARCH §3): wrong files score 0–1.6%, real re-edits 56.7–92.2%.** Reversible: yes. Status: accepted, measured. By: assistant (user delegated).
+
+### Grilling round 6 (2026-12-25)
+- **D-045 | Accept WAV, MP3, FLAC and OGG audio; refuse others (for example M4A/AAC) with a "convert to WAV or MP3" message.** Reason: covers the user's files; all decode without ffmpeg (RESEARCH §2a). Reversible: yes. Status: accepted. By: assistant.
+- **D-046 | Beat-timed Shows are refused in the MVP with a clear message.** Reversible: yes. Status: accepted. By: user.
+- **D-047 | Generalises D-005: for every function type on the timeline, only a Cue's start and duration change; nothing inside a function is ever edited.** Reversible: yes. Status: accepted. By: user.
+- **D-048 | Re-repairing a show that has an unresolved Flagged Track: warn, repair anyway (its Cues treated like any others), and put new Flags on a fresh Flagged Track.** Reversible: yes. Status: accepted. By: user.
+
 ## Open questions
-- Did QLC+ show any error or warning when opening the spike 2 copy, and did the new audio appear on the timeline? (spike 2 criteria 1 and 4)
-- Was the DMX USB interface unplugged when spike2Test was opened? Which QLC+ version runs on the show machine?
-- How should the repaired .qxw reference the new mix: a relative path (file saved next to the mix), or an absolute path? (grilling)
-- Is the Jhalak → Performance map right? Specifically: is new 252–462 s genuinely new material, and are the r 0.94 and r 1.02 short segments real tempo changes? (only the user knows)
-- What should the repaired .qxw do with flagged cues: leave them in place, move them to a muted "FLAGGED" track, or leave them out and list them only? (grilling)
+- ~~Did QLC+ show any error opening the spike 2 copy, and did the audio appear?~~ **Answered (2026-12-25):** no error, audio shown. Spike 2 fully passes.
+- ~~Was the DMX USB interface unplugged when spike2Test was opened?~~ **Answered:** yes; plugging the adapter in before opening QLC+ is a standard step, unrelated to this tool. ~~Show machine QLC+ version?~~ **Answered:** the show runs from the user's own laptop, QLC+ 5.3.1, USB to DMX.
+- ~~Is the Jhalak → Performance map right?~~ **Answered (2026-12-25):** yes; 252–462 s is new music and the 0.94/1.02 stretches are real tempo changes.
 - ~~Was `Legends Finale.qxw` reprogrammed because the mix changed?~~ **Answered:** yes. Song order changed and some songs were swapped, and reprogramming took **7 hours**. Recorded in RESEARCH §1.
-- Who besides the user would use this? (decides whether "market" risk matters at all)
+- ~~Who besides the user would use this?~~ **Answered:** D-017.
