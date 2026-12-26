@@ -54,10 +54,10 @@ MIN_SLOPE_WINDOWS = 4           # fewer agreeing windows: keep the coarse ratio,
 MIN_SLOPE_SPAN_MS = 4000.0
 SHORT_SPEED_MS = 4000.0         # shorter speed-changed segments are low confidence (Lesson 5)
 SPEED_CHANGED = 0.01
-MERGE_RATIO = 0.002
 DRIFT_WINDOW_MS, DRIFT_STEP_MS = 1000.0, 250.0
 DRIFT_MS = 30.0                 # onset offset this far off the map: the music has drifted away
 MAX_TRIM_MS = 4000.0
+SILENT_LEVEL = 1e-4             # log-mel level of digital silence (e.g. stitched between songs)
 
 
 @dataclass(frozen=True)
@@ -79,6 +79,8 @@ class _Fine:
         old_mel = log_mel(old.samples, old.rate, FINE_FFT, FINE_HOP)
         new_mel = log_mel(new.samples, new.rate, FINE_FFT, FINE_HOP)
         self.old_env, self.new_env = onset_envelope(old_mel), onset_envelope(new_mel)
+        self.old_silent = old_mel.max(axis=1) < SILENT_LEVEL
+        self.new_silent = new_mel.max(axis=1) < SILENT_LEVEL
         self.old, self.new = normalise_pair(old_mel, new_mel)
         self.frame_ms = FINE_HOP * 1000.0 / new.rate
 
@@ -168,6 +170,24 @@ def _fit(piece: _Piece, fine: _Fine) -> _Piece:
     return piece
 
 
+def _trim_silence(piece: _Piece, fine: _Fine) -> _Piece:
+    """Music is never found in Old Mix silence: pull in ends whose old side is digital silence
+    while the new side is not (a speed fit can otherwise reach across stitched silence)."""
+    t = np.arange(fine.frame(piece.start), fine.frame(piece.end))
+    t = t[(t >= 0) & (t < len(fine.new_silent))]
+    if len(t) == 0:
+        return piece
+    j = np.rint((t * fine.frame_ms * piece.ratio + piece.offset) / fine.frame_ms).astype(np.int64)
+    old_silent = np.where((j >= 0) & (j < len(fine.old_silent)),
+                          fine.old_silent[np.clip(j, 0, len(fine.old_silent) - 1)], True)
+    sounding = np.flatnonzero(~(old_silent & ~fine.new_silent[t]))
+    if len(sounding) == 0:
+        return replace(piece, end=piece.start)
+    start = piece.start if sounding[0] == 0 else t[sounding[0]] * fine.frame_ms
+    end = piece.end if sounding[-1] == len(t) - 1 else (t[sounding[-1]] + 1) * fine.frame_ms
+    return replace(piece, start=start, end=end)
+
+
 def _within_speed_limit(p: _Piece) -> bool:
     return abs(p.ratio - 1.0) <= SPEED_LIMIT + SPEED_SLACK
 
@@ -175,22 +195,27 @@ def _within_speed_limit(p: _Piece) -> bool:
 def _agreeing(pieces: list[_Piece], fine: _Fine) -> list[_Piece]:
     """Fit every piece and drop those under 30% fine-window agreement (unmatched, not weak) or
     whose speed is beyond ±10% (D-043: reported as unmatched music)."""
-    return [p for p in (_fit(p, fine) for p in pieces)
-            if p.agreement >= REJECT_AGREEMENT and _within_speed_limit(p)]
+    fitted = [_trim_silence(p, fine) for p in (_fit(p, fine) for p in pieces)]
+    return [p for p in fitted if p.agreement >= REJECT_AGREEMENT and _within_speed_limit(p)
+            and p.end - p.start > DROP_SEGMENT_MS]
+
+
+def _explains(a: _Piece, b: _Piece) -> bool:
+    """``a``'s map puts both ends of ``b`` where ``b``'s own map does."""
+    return all(abs(t * (a.ratio - b.ratio) + a.offset - b.offset) <= MERGE_OFFSET_MS
+               for t in (b.start, b.end))
 
 
 def _merge(pieces: list[_Piece]) -> list[_Piece]:
-    """Join neighbours that follow the same old line across a short break."""
+    """Join neighbours that follow the same old line across a short break; the longer one's map
+    is kept."""
     out: list[_Piece] = []
     for p in pieces:
-        if (out and abs(p.ratio - out[-1].ratio) <= MERGE_RATIO
-                and abs(p.start * (p.ratio - out[-1].ratio) + p.offset - out[-1].offset)
-                <= MERGE_OFFSET_MS
-                and p.start - out[-1].end <= MERGE_GAP_MS):
-            q = out[-1]
+        q = out[-1] if out else None
+        if q is not None and p.start - q.end <= MERGE_GAP_MS and (_explains(q, p) or _explains(p, q)):
             w0, w1 = q.end - q.start, p.end - p.start
-            out[-1] = replace(q, end=max(q.end, p.end),
-                              offset=(q.offset * w0 + p.offset * w1) / (w0 + w1),
+            keep = q if w0 >= w1 else p
+            out[-1] = replace(keep, start=q.start, end=max(q.end, p.end),
                               agreement=(q.agreement * w0 + p.agreement * w1) / (w0 + w1))
         else:
             out.append(p)
