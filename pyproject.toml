@@ -3,7 +3,7 @@ name = "audiosequencer"
 version = "0.0.0"
 description = "Repairs a QLC+ Show's cue timeline after its music is re-edited."
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy", "soundfile>=0.12"]
+dependencies = ["numpy", "scipy", "soundfile>=0.12", "PySide6>=6.5"]
 
 [project.optional-dependencies]
 test = ["pytest"]

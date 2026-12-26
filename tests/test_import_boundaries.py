@@ -45,3 +45,12 @@ def test_repair_does_not_import_gui():
 def test_only_the_show_format_module_touches_xml():
     xml = ("xml", "lxml", "defusedxml")
     assert violations("repair", xml) == [] and violations("gui", xml) == []
+
+
+def test_gui_calls_only_the_repair_seam():
+    """The GUI imports the package only through ``audiosequencer.repair`` (SPEC "Modules" 4)."""
+    imports = imports_of(PACKAGE / "gui")
+    own = sorted(n for n in imports if n.startswith("audiosequencer")
+                 and n != "audiosequencer.repair" and not n.startswith("audiosequencer.gui"))
+    assert own == []
+    assert violations("gui", ("numpy", "scipy", "soundfile")) == []
