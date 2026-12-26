@@ -96,6 +96,7 @@ Format: ID | decision | reason | reversible? | status | decided-by
 ### Implementation (2026-12-25)
 - **D-050 | The Music Map's audio features and its handling of speed changes that don't keep pitch are internal choices, judged only by the Engine acceptance criteria.** Spike 1 passed with log-mel features and resampling the Old Mix, not the chroma/CENS with key shifts that SPEC "Modules" describes. Either is allowed. Reason: tests never assert on internals (SPEC "Testing Decisions"), and the passing method should not be ruled out by wording. Reversible: yes. Status: accepted. By: main session.
 - **D-051 | No librosa in tests either. Synthetic speed-with-pitch-kept cases use a test-only numpy/scipy time-stretch helper.** Reason: one dependency set for code and tests (ADR 0002). Reversible: yes. Status: accepted. By: main session.
+- **D-052 | The Cue placer treats a Cue as near an Edit Point within 100 ms, and a segment as low confidence below 0.6.** The Music Map builder encodes all its low-confidence cases (poor fit, very short segments, short speed-changed segments) as confidence under 0.6. Values from spike 1. Reversible: yes. Status: accepted. By: main session.
 
 ## Open questions
 - ~~Did QLC+ show any error opening the spike 2 copy, and did the audio appear?~~ **Answered (2026-12-25):** no error, audio shown. Spike 2 fully passes.
