@@ -152,3 +152,25 @@ def test_windows_line_endings_are_kept_in_the_text(tmp_path):
     show_file = load_show_file(path)
     assert show_file.text.count("\r\n") == (FIXTURES / "stitched_audio_cues.qxw").read_text().count("\n")
     assert show_file.shows[0].refusal is None
+
+
+def test_virtual_console_function_references_do_not_hide_engine_functions(tmp_path):
+    # QLC+ saves a VC button's function as <Function ID="n"/> and a slider's playback as
+    # <Function>n</Function>, both outside <Engine>. Neither is a function definition.
+    text = (FIXTURES / "two_shows.qxw").read_text()
+    vc = ('  <Button Caption="Go" ID="0">\n   <Function ID="1"/>\n  </Button>\n'
+          '  <Button Caption="Music" ID="1">\n   <Function ID="5"/>\n  </Button>\n'
+          '  <Slider Caption="S" ID="2">\n   <Playback>\n    <Function>0</Function>\n'
+          '   </Playback>\n  </Slider>\n')
+    text = text.replace(" <VirtualConsole>\n", " <VirtualConsole>\n" + vc, 1)
+    path = tmp_path / "vc.qxw"
+    path.write_text(text)
+    for rel in ("Song A.wav", "music/Finale.mp3"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes(b"")
+    show_file = load_show_file(path)
+    assert [s.name for s in show_file.shows] == ["Opening & Intro", "Finale"]
+    assert [(a.start_ms, a.path.name) for a in show_file.show(1).audio_cues] == [(1000.0, "Song A.wav")]
+    assert [a.path.name for a in show_file.show(2).audio_cues] == ["Finale.mp3"]
+    assert all(s.refusal is None for s in show_file.shows)
+    assert show_file.max_function_id == 5

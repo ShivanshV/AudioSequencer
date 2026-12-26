@@ -17,6 +17,8 @@ from audiosequencer.refusals import Refusal
 
 _FUNCTION_OPEN = re.compile(r"<Function\b([^>]*?)(/?)>")
 _FUNCTION_CLOSE = "</Function>"
+_ENGINE_OPEN = re.compile(r"<Engine\b[^>]*>")
+_ENGINE_CLOSE = "</Engine>"
 _TRACK_OPEN = re.compile(r"<Track\b([^>]*?)(/?)>")
 _TRACK_CLOSE = "</Track>"
 _SHOW_FUNCTION = re.compile(r"<ShowFunction\b([^>]*?)/?>")
@@ -211,10 +213,23 @@ def _element_end(text: str, open_match: re.Match, close_tag: str) -> int:
     return len(text) if close < 0 else close + len(close_tag)
 
 
+def _engine_range(text: str) -> tuple[int, int]:
+    """Where function definitions live: inside ``<Engine>``. The Virtual Console also writes
+    ``<Function ID="n"/>`` and ``<Function>n</Function>`` as references, outside it."""
+    m = _ENGINE_OPEN.search(text)
+    if m is None:
+        return 0, len(text)
+    close = text.find(_ENGINE_CLOSE, m.end())
+    return m.end(), len(text) if close < 0 else close
+
+
 def _functions(text: str) -> dict[int, _Function]:
     found = {}
-    for m in _FUNCTION_OPEN.finditer(text):
+    start, stop = _engine_range(text)
+    for m in _FUNCTION_OPEN.finditer(text, start, stop):
         attrs = _attrs(m.group(1))
+        if "Type" not in attrs:
+            continue  # a reference to a function, not a definition
         end = _element_end(text, m, _FUNCTION_CLOSE)
         body = text[m.end():end]
         speed = _SPEED.search(body)
