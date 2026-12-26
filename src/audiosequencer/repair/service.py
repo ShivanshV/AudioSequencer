@@ -129,6 +129,10 @@ def _plainly(action: str, error: type[Refusal], run: Callable[[], T]) -> T:
         return run()
     except Refusal:
         raise
+    except MemoryError as exc:  # D-053: no length limit, so a very long pair can run out
+        raise error(f"This computer ran out of memory while {action}: the mixes are too long "
+                    "to match here. Close other programs and try again, or try a computer with "
+                    "more memory. Your original files were not changed.") from exc
     except Exception as exc:  # anything else is a bug; the user still gets plain language
         raise error(f"Something went wrong while {action}. Your original files were not "
                     "changed.") from exc

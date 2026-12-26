@@ -310,6 +310,22 @@ def test_load_refuses_a_file_that_is_not_a_show(tmp_path):
     assert "not a QLC+ show file" in refused.value.message
 
 
+def test_running_out_of_memory_is_refused_in_plain_language(folder, monkeypatch):
+    # D-053: no show-length limit; a pair too long for this computer's memory gets a plain
+    # message. numpy raises MemoryError when an array cannot be allocated.
+    from audiosequencer.repair import service
+
+    def out_of_memory(old, new):
+        raise MemoryError("Unable to allocate 4.66 GiB for an array with shape (12000, 13000)")
+
+    monkeypatch.setattr(service, "build_music_map", out_of_memory)
+    with pytest.raises(Refusal) as refused:
+        repair.repair(show_path(folder), MAIN_SHOW, new_mix(folder))
+    message = refused.value.message
+    assert "memory" in message and "Your original files were not changed." in message
+    assert "GiB" not in message and "array" not in message
+
+
 def no_audio_cue(folder):
     text = show_path(folder).read_text(encoding="utf-8").replace(
         '    <ShowFunction ID="2" StartTime="2000" Duration="60000" Color="#608053"/>\n', "")
