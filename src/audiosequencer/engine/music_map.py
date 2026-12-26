@@ -390,6 +390,8 @@ def build_music_map(old: LoadedAudio, new: LoadedAudio) -> MusicMap:
             pieces = checked
             break
         pieces = _refine_edges(_merge(checked), fine, new.length_ms)
+    else:  # not settled: never let a span that was refined after its last check through
+        pieces = _agreeing(pieces, fine)
     segments = [_segment(p) for p in pieces]
     return MusicMap(segments=tuple(segments), gaps=tuple(_gaps(segments, new.length_ms)),
                     edit_points=tuple(_edit_points(segments, new.length_ms)),
