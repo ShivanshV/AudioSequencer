@@ -12,15 +12,25 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from audiosequencer.showformat.qxw import ShowFile, TextRange, UnresolvedReference, parse_show_text
+from audiosequencer.engine import Span
+from audiosequencer.showformat.qxw import (
+    FLAGGED_TRACK_PREFIX, ShowFile, TextRange, UnresolvedReference, parse_show_text)
+
+FLAGGED_TRACK_NAME = f"{FLAGGED_TRACK_PREFIX} - review (proposed new times)"
 
 
 @dataclass(frozen=True)
 class Placement:
-    """Where a Cue goes in the repaired Show, in Show time (ms)."""
+    """Where a Cue goes in the repaired Show, in Show time (ms).
+
+    ``extra`` are further copies of the Cue where its music is heard again (D-036). A
+    ``flagged`` Cue and its copies leave its own Track for the Flagged Track (D-037).
+    """
 
     start_ms: float
     duration_ms: float
+    flagged: bool = False
+    extra: tuple[Span, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -41,16 +51,18 @@ def write_repaired_show(show_file: ShowFile, show_id: int,
                         placements: Mapping[str, Placement | None], audio: NewAudio) -> str:
     """The text of ``show_file`` with Show ``show_id`` repaired.
 
-    ``placements`` maps a Cue id to its new placement, or to None to take it off the timeline
-    (its function stays in the file, D-022). Cues not in ``placements`` are left as they are.
-    The Show's Audio Cues are replaced by one Audio Cue for ``audio`` (D-025, D-029, D-030): the
-    first old Audio Cue's tag is pointed at a new Audio function, the others are removed, and
-    the old Audio functions are kept.
+    ``placements`` maps a Cue id to its new placement, written unlocked (D-038), or to None to
+    take it off the timeline (its function stays in the file, D-022). Cues not in ``placements``
+    are left as they are. Flagged Cues go on one fresh muted Flagged Track added after the Show's
+    last Track, only when there are any (D-037, D-048). The Show's Audio Cues are replaced by one
+    Audio Cue for ``audio`` (D-025, D-029, D-030): the first old Audio Cue's tag is pointed at a
+    new Audio function, the others are removed, and the old Audio functions are kept.
     """
     text = show_file.text
     show = show_file.show(show_id)
     new_id = show_file.max_function_id + 1
     edits: list[tuple[TextRange, str]] = []
+    flagged: list[tuple[float, str]] = []
     for item in show.items:
         if item.function_type == "Audio":
             if item.cue_id == show.audio_cues[0].cue_id:
@@ -60,11 +72,22 @@ def write_repaired_show(show_file: ShowFile, show_id: int,
                 edits.append((_line_of(text, item.tag), ""))
         elif item.cue_id in placements:
             placement = placements[item.cue_id]
+            tag = _unlocked(text[item.tag.start:item.tag.end])
             if placement is None:
                 edits.append((_line_of(text, item.tag), ""))
+                continue
+            copies = [(placement.start_ms, _timed(tag, placement.start_ms, placement.duration_ms))]
+            copies += [(e.start_ms, _timed(tag, e.start_ms, e.duration_ms)) for e in placement.extra]
+            if placement.flagged:
+                edits.append((_line_of(text, item.tag), ""))
+                flagged.extend(copies)
             else:
-                tag = text[item.tag.start:item.tag.end]
-                edits.append((item.tag, _timed(tag, placement.start_ms, placement.duration_ms)))
+                indent = text[_line_of(text, item.tag).start:item.tag.start]
+                edits.append((item.tag, indent.join(t for _, t in copies)))
+    if flagged:
+        after = show.tracks[-1].element.end
+        track_id = max(t.id for t in show.tracks) + 1
+        edits.append((TextRange(after, after), _flagged_track(track_id, flagged)))
     end = _after_last_function(text)
     edits.append((TextRange(end, end), _audio_function(new_id, audio)))
     for where, replacement in sorted(edits, key=lambda e: e[0].start, reverse=True):
@@ -86,6 +109,13 @@ def _check_references(text: str, show_file: ShowFile, show_id: int) -> None:
                     "QLC+, remove or fix that item, save, and try again.")
 
 
+def _flagged_track(track_id: int, items: list[tuple[float, str]]) -> str:
+    """A muted Track holding ``items`` (start, tag) in time order. QLC+ requires ``isMute``."""
+    name = html.escape(FLAGGED_TRACK_NAME, quote=True)
+    lines = "".join(f"\n    {tag}" for _, tag in sorted(items, key=lambda i: i[0]))
+    return f'\n   <Track ID="{track_id}" Name="{name}" isMute="1">{lines}\n   </Track>'
+
+
 def _ms(value: float) -> int:
     """QLC+ reads timeline times with toUInt(): non-negative integer milliseconds."""
     return max(0, round(value))
@@ -94,6 +124,11 @@ def _ms(value: float) -> int:
 def _timed(tag: str, start_ms: float, duration_ms: float) -> str:
     tag = _set_attr(tag, "StartTime", str(_ms(start_ms)))
     return _set_attr(tag, "Duration", str(max(1, _ms(duration_ms))))
+
+
+def _unlocked(tag: str) -> str:
+    """QLC+ locks a ShowFunction whenever a ``Locked`` attribute is present, whatever its value."""
+    return re.sub(r'\sLocked="[^"]*"', "", tag)
 
 
 def _set_attr(tag: str, name: str, value: str) -> str:
