@@ -106,7 +106,7 @@ class MainWindow(QMainWindow):
 
         self._picker = QComboBox()
         self._picker.setEnabled(False)
-        self._picker.currentIndexChanged.connect(self._update_controls)
+        self._picker.currentIndexChanged.connect(self._show_changed)
         self._picker_note = QLabel()
         self._picker_note.setWordWrap(True)
 
@@ -181,6 +181,12 @@ class MainWindow(QMainWindow):
     def choose_new_mix(self, path: Path) -> None:
         self._new_mix_path = path
         self._mix_zone.show_file(path)
+        self._clear_result()
+        self._update_controls()
+
+    @Slot(int)
+    def _show_changed(self, _index: int) -> None:
+        """A Repair belongs to one Show: choosing another drops it, so Save cannot write it."""
         self._clear_result()
         self._update_controls()
 
