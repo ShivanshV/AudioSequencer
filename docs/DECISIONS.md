@@ -1,6 +1,9 @@
 # DECISIONS
 
-## Resume here (state at 2026-12-25)
+## Resume here (state at 2026-12-25, later)
+- **Discovery is complete. `docs/SPEC.md` is approved (D-049) and filed as GitHub issue #1 (`ready-for-agent`).** Next: M1, the engine (D-042), with tests at the Engine seam.
+
+## Earlier state (2026-12-25)
 - **Discovery steps 1–3 are done** (see `.claude/skills/project-discovery/SKILL.md`). All five unproven items are resolved or low risk: RESEARCH §1 table.
 - Key evidence:
   - Spike 1 passed all 8 criteria.
@@ -86,6 +89,9 @@ Format: ID | decision | reason | reversible? | status | decided-by
 - **D-046 | Beat-timed Shows are refused in the MVP with a clear message.** Reversible: yes. Status: accepted. By: user.
 - **D-047 | Generalises D-005: for every function type on the timeline, only a Cue's start and duration change; nothing inside a function is ever edited.** Reversible: yes. Status: accepted. By: user.
 - **D-048 | Re-repairing a show that has an unresolved Flagged Track: warn, repair anyway (its Cues treated like any others), and put new Flags on a fresh Flagged Track.** Reversible: yes. Status: accepted. By: user.
+
+### Spec (2026-12-25)
+- **D-049 | Build. `docs/SPEC.md` is approved, with two test seams: Engine (audio pair and format-free Cues → Music Map and outcomes) and Repair (show file, Show and New Mix → Repair Result and saved files).** The GUI is checked by hand. Issues are tracked in GitHub (`docs/agents/issue-tracker.md`). Reversible: yes. Status: accepted. By: user.
 
 ## Open questions
 - ~~Did QLC+ show any error opening the spike 2 copy, and did the audio appear?~~ **Answered (2026-12-25):** no error, audio shown. Spike 2 fully passes.

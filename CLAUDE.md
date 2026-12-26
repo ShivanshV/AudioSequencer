@@ -15,3 +15,13 @@ Companion tool that repairs a cue timeline after its music is re-edited. Baselin
 - `docs/SPEC.md`: users, MVP scope, requirements, architecture, milestones
 - `docs/DECISIONS.md`: decisions, reasons, status, open questions
 - `docs/RESEARCH.md`: findings, sources, spike results
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for ShivanshV/AudioSequencer, using the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
