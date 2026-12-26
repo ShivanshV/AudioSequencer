@@ -5,3 +5,5 @@ spikes/**/.venv/
 spikes/**/out/
 __pycache__/
 .DS_Store
+.pytest_cache/
+*.egg-info/

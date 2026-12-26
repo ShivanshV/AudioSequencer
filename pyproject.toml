@@ -1,0 +1,24 @@
+[project]
+name = "audiosequencer"
+version = "0.0.0"
+description = "Repairs a QLC+ Show's cue timeline after its music is re-edited."
+requires-python = ">=3.11"
+dependencies = ["numpy", "scipy", "soundfile>=0.12"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# One test command, from the repo root of any checkout or worktree:
+#   python -m pytest
+# `pythonpath` makes `src/` and `tests/` importable without installing the package.
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]
+addopts = "-q"
