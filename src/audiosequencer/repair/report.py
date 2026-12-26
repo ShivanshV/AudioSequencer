@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from audiosequencer.engine import Outcome
 
 if TYPE_CHECKING:
-    from audiosequencer.repair.service import RepairedCue, RepairResult
+    from audiosequencer.repair.service import RepairedCue, RepairResult, RepairWarning
 
 LOW_CONFIDENCE = 0.6
 """A Music Map section below this confidence is an uncertain match (D-052)."""
@@ -34,15 +34,17 @@ def report_name(show_stem: str) -> str:
     return f"{show_stem} - report.html"
 
 
-def render_report(result: RepairResult) -> str:
+def render_report(result: RepairResult, save_warnings: Sequence[RepairWarning] = ()) -> str:
+    """``save_warnings`` are the warnings only Save can know, such as where the show was saved."""
+    warnings = (*result.warnings, *save_warnings)
     title = f'Repair report: "{result.show_name}"'
     cut = [c for c in result.cues if c.outcome.outcome is Outcome.CUT]
     parts = [
         f"<h1>{escape(title)}</h1>",
         _summary(result),
         "<h2>Warnings</h2>",
-        _table("warnings", ("Warning",), ((w.message,) for w in result.warnings))
-        if result.warnings else "<p>No warnings.</p>",
+        _table("warnings", ("Warning",), ((w.message,) for w in warnings))
+        if warnings else "<p>No warnings.</p>",
         "<h2>Music Map: where the old music went</h2>",
         "<p>Times here are from the start of each music file.</p>",
         _table("music-map", ("Old music", "New music", "Speed", "Match"),

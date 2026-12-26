@@ -15,7 +15,8 @@ from typing import TypeVar
 import numpy as np
 
 from audiosequencer.engine import (
-    Cue, CueOutcome, Gap, LoadedAudio, MusicMap, Outcome, Span, build_music_map, load_audio, overlap_warnings,
+    CueOutcome, Gap, LoadedAudio, MusicMap, Outcome, Span, build_music_map, load_audio,
+    overlap_warnings,
     place_cues)
 from audiosequencer.refusals import Refusal
 from audiosequencer.repair.report import render_report, report_name
@@ -38,9 +39,15 @@ class SaveFailed(Refusal):
     """The repaired show could not be written."""
 
 
+class SaveOverOriginal(Refusal):
+    """The save path is the original show or one of the mixes, which are never modified (D-032)."""
+
+
 class WarningKind(Enum):
     LOW_MATCH = "low match"
     OVERLAP = "overlap"
+    PRIOR_FLAGGED_TRACK = "prior flagged track"
+    NOT_BESIDE_NEW_MIX = "not beside new mix"
 
 
 @dataclass(frozen=True)
@@ -92,6 +99,7 @@ class RepairResult:
     show_id: int
     show_name: str
     new_mix_path: Path
+    old_mix_paths: tuple[Path, ...]
     new_mix_length_ms: float
     cues: tuple[RepairedCue, ...]
     music_map: MusicMap
@@ -142,20 +150,52 @@ def repair(show_path: str | Path, show_id: int, new_mix_path: str | Path) -> Rep
 
 
 def save(result: RepairResult, output_path: str | Path) -> SaveResult:
-    """Write the repaired show to ``output_path`` and the report beside it (D-034)."""
+    """Write the repaired show to ``output_path`` and the report beside it (D-034).
+
+    Refuses to write over the original show, the Old Mix or the New Mix (D-032), and warns
+    when ``output_path`` is not in the New Mix's folder (D-020).
+    """
     output_path = Path(output_path)
     report_path = output_path.with_name(report_name(output_path.stem))
 
     def run() -> SaveResult:
+        _refuse_originals(result, output_path)
+        warnings = _save_warnings(result, output_path)
         text = result._render(output_path.parent)
         try:
             output_path.write_bytes(text.encode("utf-8"))
-            report_path.write_bytes(render_report(result).encode("utf-8"))
+            report_path.write_bytes(render_report(result, warnings).encode("utf-8"))
         except OSError:
             raise SaveFailed(f"The repaired show could not be saved to {output_path}. Check "
                              "that the folder exists and you can write to it.") from None
-        return SaveResult(output_path, (), report_path)
+        return SaveResult(output_path, warnings, report_path)
     return _plainly("saving the repaired show", SaveFailed, run)
+
+
+def _refuse_originals(result: RepairResult, output_path: Path) -> None:
+    originals = [(result.show_path, "the original show file"), (result.new_mix_path, "the New Mix")]
+    originals += [(p, "the Old Mix") for p in result.old_mix_paths]
+    for original, what in originals:
+        if _same_file(output_path, original):
+            raise SaveOverOriginal(
+                f"{output_path.name} is {what}, which is never changed. Choose another name or "
+                "folder for the repaired show.")
+
+
+def _save_warnings(result: RepairResult, output_path: Path) -> tuple[RepairWarning, ...]:
+    if _same_file(output_path.parent, result.new_mix_path.parent):
+        return ()
+    return (RepairWarning(WarningKind.NOT_BESIDE_NEW_MIX, (
+        f"The repaired show was saved, but not next to the New Mix ({result.new_mix_path.name}). "
+        "It finds the music by a relative path, so keep the two folders where they are, or save "
+        "the repaired show in the New Mix's folder.")),)
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:  # one of them does not exist (yet)
+        return os.path.abspath(a) == os.path.abspath(b)
 
 
 def _repair(show_path: Path, show_id: int, new_mix_path: Path) -> RepairResult:
@@ -177,10 +217,11 @@ def _repair(show_path: Path, show_id: int, new_mix_path: Path) -> RepairResult:
 
     return RepairResult(
         show_path=show_path, show_id=show_id, show_name=show.name, new_mix_path=new_mix_path,
+        old_mix_paths=tuple(a.path for a in show.audio_cues),
         new_mix_length_ms=new.length_ms, cues=repaired,
         music_map=music_map, gaps=music_map.gaps,
         coverage_percent=100.0 * music_map.fraction_found,
-        warnings=_warnings(cues, outcomes, repaired, music_map),
+        warnings=_warnings(show, outcomes, repaired, music_map),
         repaired_text=render(new_mix_path.parent), _render=render)
 
 
@@ -224,11 +265,11 @@ def _relative_to(audio: NewAudio, new_mix_path: Path, output_dir: Path) -> NewAu
 
 
 def _placements(outcomes: tuple[CueOutcome, ...]) -> dict[str, Placement | None]:
-    """Moved and Flagged Cues at their (proposed) new times; Cut Cues off the timeline (D-018).
-
-    Flagged Cues stay on their own Track for now; #11 moves them to the Flagged Track.
-    """
-    return {o.cue_id: None if o.outcome is Outcome.CUT else Placement(o.start_ms, o.duration_ms)
+    """Moved Cues at their new times, Flagged Cues at their proposed times on the Flagged Track
+    (D-037), each again wherever its music repeats (D-036); Cut Cues off the timeline (D-018)."""
+    return {o.cue_id: None if o.outcome is Outcome.CUT else
+            Placement(o.start_ms, o.duration_ms, flagged=o.outcome is Outcome.FLAGGED,
+                      extra=o.extra_occurrences)
             for o in outcomes}
 
 
@@ -239,15 +280,20 @@ def _repaired_cues(show: Show, outcomes: tuple[CueOutcome, ...]) -> tuple[Repair
                  for t in show.tracks for i in t.items if i.cue_id in by_id)
 
 
-def _warnings(cues: tuple[Cue, ...], outcomes: tuple[CueOutcome, ...],
+def _warnings(show: Show, outcomes: tuple[CueOutcome, ...],
               repaired: tuple[RepairedCue, ...], music_map: MusicMap) -> tuple[RepairWarning, ...]:
     warnings = []
+    if show.has_flagged_track:
+        warnings.append(RepairWarning(WarningKind.PRIOR_FLAGGED_TRACK, (
+            f'The Show "{show.name}" already has a Flagged Track from an earlier repair. Its Cues '
+            "were repaired like any others, and this repair's Flagged Cues are on a new Flagged "
+            "Track. Review and delete the old one in QLC+.")))
     if music_map.fraction_found < LOW_MATCH_FRACTION:
         warnings.append(RepairWarning(WarningKind.LOW_MATCH, (
             f"Only {100 * music_map.fraction_found:.0f}% of the old music was found in the new "
             "mix. Is this the right New Mix? You can still save the repair.")))
     by_id = {c.cue_id: c for c in repaired}
-    for a, b in (tuple(by_id[i] for i in w.cue_ids) for w in overlap_warnings(cues, outcomes)):
+    for a, b in (tuple(by_id[i] for i in w.cue_ids) for w in overlap_warnings(show.cues, outcomes)):
         warnings.append(RepairWarning(WarningKind.OVERLAP, (
             f"{_describe(a)} and {_describe(b)} overlap after the repair. They were left as "
             "placed; check them in QLC+.")))
