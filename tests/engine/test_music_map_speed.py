@@ -60,7 +60,8 @@ def splice(old: np.ndarray, items: list) -> tuple[np.ndarray, list[Piece]]:
     return np.concatenate(parts), pieces
 
 
-@pytest.fixture(scope="module", params=["generated", "performance-mix"])
+@pytest.fixture(scope="module",
+                params=["generated", pytest.param("performance-mix", marks=pytest.mark.slow)])
 def source(request) -> np.ndarray:
     if request.param == "generated":
         return music(240.0, RATE, seed=2)
@@ -75,9 +76,9 @@ def covering(music_map, new_s: float):
 
 @pytest.mark.parametrize("ratio, keep_pitch", [
     (1.05, True), (1.05, False), (0.95, True), (0.95, False),
-    (1.095, False), (0.905, True)],  # near the ±10% limit (D-043)
+    (1.095, False), (1.095, True), (0.905, True), (0.905, False)],  # near the ±10% limit (D-043)
     ids=["1.05-pitch-kept", "1.05-pitch-not-kept", "0.95-pitch-kept", "0.95-pitch-not-kept",
-         "1.095-pitch-not-kept", "0.905-pitch-kept"])
+         "1.095-pitch-not-kept", "1.095-pitch-kept", "0.905-pitch-kept", "0.905-pitch-not-kept"])
 def test_section_sped_within_10_percent_is_found_with_its_speed_ratio(source, ratio, keep_pitch):
     new, pieces = splice(source, [(0, 100), Sped(100, 150, ratio, keep_pitch), (150, None)])
     music_map = build_music_map(audio(source), audio(new))
@@ -110,9 +111,14 @@ def test_section_sped_beyond_10_percent_is_unmatched(source, ratio, keep_pitch):
 
 
 @pytest.mark.parametrize("keep_pitch", [True, False], ids=["pitch-kept", "pitch-not-kept"])
-def test_short_speed_changed_segment_is_low_confidence(source, keep_pitch):
-    """A 3 s section moved and sped up: found, but its Cues must be Flagged (D-052)."""
-    new, pieces = splice(source, [(0, 100), Sped(160, 163.15, 1.05, keep_pitch), (100, None)])
+@pytest.mark.parametrize("ratio", [1.05, 0.95], ids=["sped-up", "slowed-down"])
+def test_short_speed_changed_segment_is_low_confidence(request, source, ratio, keep_pitch):
+    """A 3 s section moved and sped up or slowed down: found, but its Cues must be Flagged (D-052)."""
+    if "performance-mix-slowed-down-pitch-kept" in request.node.name:
+        request.applymarker(pytest.mark.xfail(strict=True, reason=(
+            "known limit: on the real mix this 3 s slowed piece (pitch kept) is not found at all and "
+            "becomes a Gap, like the short Jhalak odd-speed pieces (D-054)")))
+    new, pieces = splice(source, [(0, 100), Sped(160, 163.15, ratio, keep_pitch), (100, None)])
     music_map = build_music_map(audio(source), audio(new))
     short = pieces[1]
     seg = covering(music_map, (short.new0 + short.new1) / 2)

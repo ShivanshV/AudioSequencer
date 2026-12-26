@@ -52,7 +52,8 @@ def splice(old: np.ndarray, items: list) -> tuple[np.ndarray, list[Piece]]:
 PERFORMANCE_MIX = "UTDRaftaar_PerformanceMix_2026 (mp3cut.net).wav"
 
 
-@pytest.fixture(scope="module", params=["generated", "performance-mix"])
+@pytest.fixture(scope="module",
+                params=["generated", pytest.param("performance-mix", marks=pytest.mark.slow)])
 def source(request) -> np.ndarray:
     """The Old Mix every synthetic case is cut from: generated music, and the real Performance
     Mix (spike 1's source) when the user's samples are present."""
@@ -144,6 +145,7 @@ def _downloads_file(name: str) -> Path:
     return path
 
 
+@pytest.mark.slow
 def test_real_trim_632_to_553_is_one_segment_offset_46_81_s(samples_dir):
     """The user's real trim (RESEARCH §3). The old MP3 decodes to ~600 s; the answer is on that."""
     old = load_audio(_downloads_file("UTDRaftaar_PerformanceMix_2026.mp3"))

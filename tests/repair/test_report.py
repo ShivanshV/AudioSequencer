@@ -10,6 +10,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import numpy as np
+import pytest
+from synth import speed_up
 
 from test_repair_single_audio_cue import (  # noqa: F401  (fixtures)
     MAIN_SHOW, RATE, folder, music, new_mix, old_music, repair_and_save, show_path, write_wav)
@@ -140,6 +142,18 @@ def test_report_shows_which_old_music_went_where_at_what_speed(folder):
     assert match1 == match2 == "Sure"
     assert "gaps" not in page.tables
     assert "No new music" in page.visible
+
+
+@pytest.mark.parametrize("ratio, wording", [(1.05, "5.0% faster"), (0.95, "5.0% slower")])
+def test_report_words_a_speed_change_as_percent_faster_or_slower(folder, old_music, ratio, wording):
+    # Old Mix 30-60 s now plays at ``ratio`` times its old speed (pitch not kept).
+    write_wav(new_mix(folder), np.concatenate(
+        [old_music[:30 * RATE], speed_up(old_music[30 * RATE:], ratio, keep_pitch=False)]))
+    _, out = repair_and_save(folder)
+    _, page = report_of(out)
+    speeds = [r[2] for r in body_rows(page, "music-map")]
+    assert speeds[0] == "Same speed"
+    assert wording in speeds
 
 
 def test_report_lists_new_music_as_gaps_with_times(folder, old_music):
