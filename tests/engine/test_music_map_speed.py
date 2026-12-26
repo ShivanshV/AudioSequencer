@@ -12,7 +12,8 @@ import numpy as np
 import pytest
 from synth import music, speed_up
 
-from audiosequencer.engine import ANALYSIS_RATE, LoadedAudio, build_music_map, load_audio
+from audiosequencer.engine import (ANALYSIS_RATE, Cue, LoadedAudio, Outcome, Span, build_music_map,
+                                  load_audio, place_cues)
 
 RATE = ANALYSIS_RATE
 PERFORMANCE_MIX = "UTDRaftaar_PerformanceMix_2026 (mp3cut.net).wav"
@@ -117,3 +118,23 @@ def test_short_speed_changed_segment_is_low_confidence(source, keep_pitch):
     seg = covering(music_map, (short.new0 + short.new1) / 2)
     assert seg.speed_ratio != pytest.approx(1.0, abs=0.01)
     assert seg.confidence < 0.6
+
+
+@pytest.mark.parametrize("ratio, keep_pitch", [(1.08, True), (1.10, False)],
+                         ids=["1.08-pitch-kept", "1.10-pitch-not-kept"])
+def test_ambiguous_repeat_inside_a_sped_section_is_flagged(source, ratio, keep_pitch):
+    """Old Mix with a built-in 30 s repeat (old 70-100 s == old 100-130 s), one copy gone from a
+    New Mix that plays that part faster: either copy could be the one kept, so Flag its Cues, and
+    no more than 10% of Cues clear of the repeat (criterion 7)."""
+    old = np.concatenate([source[:100 * RATE], source[70 * RATE:100 * RATE], source[100 * RATE:]])
+    new, _ = splice(source, [(0, 50), Sped(50, 150, ratio, keep_pitch), (150, None)])
+    music_map = build_music_map(audio(old), audio(new))
+    old_ms = len(old) * 1000.0 / RATE
+    on_repeat = [Cue(f"r{t}", t * 1000.0, 1000.0) for t in range(71, 128, 3)]
+    for cue, o in zip(on_repeat, place_cues(on_repeat, (Span(0.0, old_ms),), music_map)):
+        assert o.outcome is Outcome.FLAGGED, (cue, o)
+    clear = [Cue(f"c{t:.1f}", t * 1000.0, 1000.0) for t in np.arange(1.0, old_ms / 1000 - 2, 1.3)
+             if t + 1 < 69 or t > 131]
+    flagged = [o for o in place_cues(clear, (Span(0.0, old_ms),), music_map)
+               if o.outcome is Outcome.FLAGGED]
+    assert len(flagged) <= 0.1 * len(clear), [(o.cue_id, o.reason) for o in flagged]

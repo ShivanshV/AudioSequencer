@@ -49,6 +49,10 @@ class BeatTimedShow(Refusal):
     """The Show is timed in beats, not supported in the MVP (D-046)."""
 
 
+class UnresolvedReference(Refusal):
+    """A timeline item names a function that is not in the file; QLC+ would silently drop it."""
+
+
 @dataclass(frozen=True)
 class TextRange:
     """Half-open character range ``[start, end)`` into ``ShowFile.text``."""
@@ -61,8 +65,8 @@ class TextRange:
 class TimelineItem:
     """One ``<ShowFunction>`` on a Track: a Cue or an Audio Cue.
 
-    ``function_type`` is None when ``function_id`` names no function in the file (QLC+ drops such
-    items on load). ``tag`` is the range of the whole ``<ShowFunction .../>`` tag.
+    ``function_type`` and ``function_name`` are None when ``function_id`` names no function in the
+    file (QLC+ drops such items on load). ``tag`` is the range of the whole ``<ShowFunction .../>`` tag.
     """
 
     cue_id: str
@@ -73,6 +77,7 @@ class TimelineItem:
     duration_ms: float
     locked: bool
     tag: TextRange
+    function_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -172,6 +177,12 @@ def load_show_file(path: str | Path) -> ShowFile:
         raise ShowFileUnreadable(f"The show file was not found: {path}") from None
     except (OSError, UnicodeDecodeError):
         raise ShowFileUnreadable(f"The show file could not be read: {path}") from None
+    return parse_show_text(text, path)
+
+
+def parse_show_text(text: str, path: str | Path) -> ShowFile:
+    """Parse .qxw ``text`` as if read from ``path`` (audio paths resolve against its folder)."""
+    path = Path(path)
     if "<Workspace" not in text:
         raise ShowFileUnreadable(f"This is not a QLC+ show file (.qxw): {path.name}")
     functions = _functions(text)
@@ -234,7 +245,8 @@ def _show(text: str, show_fn: _Function, functions: dict[int, _Function], folder
             items.append(TimelineItem(
                 cue_id=f"{track_id}:{n}", track_id=track_id, function_id=_int(a.get("ID")),
                 function_type=fn.type if fn else None, start_ms=float(_int(a.get("StartTime"))),
-                duration_ms=duration, locked="Locked" in a, tag=TextRange(sf.start(), sf.end())))
+                duration_ms=duration, locked="Locked" in a, tag=TextRange(sf.start(), sf.end()),
+                function_name=fn.name if fn else None))
         tracks.append(Track(id=track_id, name=attrs.get("Name", ""),
                             muted=attrs.get("isMute") == "1", items=tuple(items),
                             element=TextRange(m.start(), track_end)))
