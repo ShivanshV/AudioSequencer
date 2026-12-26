@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE Workspace>
+<Workspace xmlns="http://www.qlcplus.org/Workspace" CurrentWindow="SHOWMGR">
+ <Creator>
+  <Name>Q Light Controller Plus</Name>
+  <Version>5.3.1</Version>
+  <Author>Fixture</Author>
+ </Creator>
+ <Engine>
+  <Function ID="0" Type="Audio" Name="a.wav">
+   <Speed FadeIn="0" FadeOut="0" Duration="60000"/>
+   <RunOrder>SingleShot</RunOrder>
+   <Source>a.wav</Source>
+  </Function>
+  <Function ID="1" Type="Audio" Name="b.wav">
+   <Speed FadeIn="0" FadeOut="0" Duration="40000"/>
+   <RunOrder>SingleShot</RunOrder>
+   <Source>b.wav</Source>
+  </Function>
+  <Function ID="2" Type="Show" Name="In Beats">
+   <TimeDivision Type="BPM_4_4" BPM="128"/>
+   <Track ID="0" Name="Track 1" isMute="0">
+    <ShowFunction ID="0" StartTime="0" Duration="60000" Color="#608053"/>
+    <ShowFunction ID="3" StartTime="4" Duration="1" Color="#646464"/>
+   </Track>
+  </Function>
+  <Function ID="3" Type="Scene" Name="Wash">
+   <Speed FadeIn="0" FadeOut="0" Duration="0"/>
+   <FixtureVal ID="0">0,255</FixtureVal>
+  </Function>
+ </Engine>
+</Workspace>

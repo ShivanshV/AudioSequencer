@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE Workspace>
+<Workspace xmlns="http://www.qlcplus.org/Workspace" CurrentWindow="SHOWMGR">
+ <Creator>
+  <Name>Q Light Controller Plus</Name>
+  <Version>5.3.1</Version>
+  <Author>Fixture</Author>
+ </Creator>
+ <Engine>
+  <InputOutputMap>
+   <BeatGenerator BeatType="Internal" BPM="120"/>
+   <Universe Name="Universe 1" ID="0"/>
+  </InputOutputMap>
+  <Function ID="0" Type="Audio" Name="Song A.wav">
+   <Speed FadeIn="0" FadeOut="0" Duration="60000"/>
+   <RunOrder>SingleShot</RunOrder>
+   <Source>Song A.wav</Source>
+  </Function>
+  <Function ID="1" Type="Show" Name="Opening &amp; Intro">
+   <TimeDivision Type="Time" BPM="120"/>
+   <Track ID="0" Name="Music" isMute="0">
+    <ShowFunction ID="0" StartTime="1000" Duration="60000" Color="#608053"/>
+   </Track>
+   <Track ID="3" Name="Lights" isMute="0">
+    <ShowFunction ID="3" StartTime="28960" Duration="112" Color="#646464"/>
+    <ShowFunction ID="4" StartTime="5000" Duration="2500" Color="#646464" Locked="1"/>
+    <ShowFunction ID="3" StartTime="29217" Duration="113" Color="#646464"/>
+   </Track>
+   <Track ID="7" Name="Empty" isMute="1"/>
+  </Function>
+  <Function ID="2" Type="Show" Name="Finale">
+   <TimeDivision Type="Time" BPM="120"/>
+   <Track ID="0" Name="Track 1" isMute="0">
+    <ShowFunction ID="5" StartTime="0" Duration="0" Color="#608053"/>
+   </Track>
+   <Track ID="1" Name="Track 2" isMute="0">
+    <ShowFunction ID="4" StartTime="12000" Duration="3000" Color="#646464"/>
+   </Track>
+  </Function>
+  <Function ID="3" Type="Scene" Name="Flicker">
+   <Speed FadeIn="0" FadeOut="0" Duration="0"/>
+   <FixtureVal ID="0">0,255</FixtureVal>
+  </Function>
+  <Function ID="4" Type="Chaser" Name="Chase">
+   <Speed FadeIn="0" FadeOut="0" Duration="4000"/>
+   <Direction>Forward</Direction>
+   <RunOrder>Loop</RunOrder>
+   <SpeedModes FadeIn="PerStep" FadeOut="PerStep" Duration="PerStep"/>
+   <Step Number="0" FadeIn="0" Hold="1000" FadeOut="0">3</Step>
+  </Function>
+  <Function ID="5" Type="Audio" Name="Finale.mp3">
+   <Speed FadeIn="0" FadeOut="0" Duration="30000"/>
+   <RunOrder>SingleShot</RunOrder>
+   <Source>music/Finale.mp3</Source>
+  </Function>
+ </Engine>
+ <VirtualConsole>
+  <Frame Caption="">
+   <Appearance/>
+  </Frame>
+ </VirtualConsole>
+</Workspace>
