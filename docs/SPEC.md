@@ -105,7 +105,7 @@ The product has four modules, with dependencies pointing inward only: GUI → Re
 3. **Repair** (the application service; the one seam the GUI calls).
    - **Load:** show file → list of Shows and any refusals.
    - **Repair:** show file, chosen Show and New Mix → a **Repair Result**: per-Cue outcomes, Music Map, Gaps, coverage %, warnings (low match, overlaps, prior Flagged Track), and the repaired show text, ready to save.
-   - **Save:** Repair Result and output path → writes the repaired .qxw and `<name> - report.html`. It refuses the original show or audio as the target (D-032), writes the relative New Mix path (D-020), and returns a "not next to the New Mix" warning.
+   - **Save:** Repair Result → writes `<show file> (repaired).qxw` and `<show file> (repaired) - report.html` in the New Mix's folder, numbered `(repaired 2)`, `(repaired 3)`… if taken, claimed with exclusive create so nothing is ever overwritten (D-055). It refuses the original show or audio as the target (D-032) and writes the relative New Mix path (D-020).
    - It also stitches multiple Audio Cues into the Old Mix with silence between them (D-029), and owns the HTML report rendering (D-040).
 4. **GUI** (thin, PySide6, run from source for the MVP; ADR 0002, D-041).
    - Drop zones for the show and the New Mix, a Show picker, a Repair button with progress, saving straight after Repair to `<show file> (repaired).qxw` in the New Mix's folder, then a short result view with Open report and Show in Finder/Explorer (D-055). Text and colours follow the system light or dark appearance.
