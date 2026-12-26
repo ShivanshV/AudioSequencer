@@ -46,18 +46,24 @@ def log_mel(samples: np.ndarray, rate: int, n_fft: int, hop: int) -> np.ndarray:
     return out
 
 
+def band_stats(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per-band mean and spread over both mixes together."""
+    both = np.concatenate([a, b])
+    return both.mean(axis=0), both.std(axis=0) + 1e-6
+
+
+def normalise_frames(x: np.ndarray, stats: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
+    """Standardise bands with ``stats``, then make each frame zero-mean and unit-length."""
+    z = (x - stats[0]) / stats[1]
+    z -= z.mean(axis=1, keepdims=True)
+    return (z / (np.linalg.norm(z, axis=1, keepdims=True) + 1e-6)).astype(np.float32)
+
+
 def normalise_pair(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Standardise bands over both mixes together, then make each frame zero-mean and unit-length,
     so a dot product of two frames is their cosine similarity."""
-    both = np.concatenate([a, b])
-    mean, std = both.mean(axis=0), both.std(axis=0) + 1e-6
-
-    def frames(x):
-        z = (x - mean) / std
-        z -= z.mean(axis=1, keepdims=True)
-        return (z / (np.linalg.norm(z, axis=1, keepdims=True) + 1e-6)).astype(np.float32)
-
-    return frames(a), frames(b)
+    stats = band_stats(a, b)
+    return normalise_frames(a, stats), normalise_frames(b, stats)
 
 
 def onset_envelope(mel: np.ndarray, detrend_frames: int = 64) -> np.ndarray:

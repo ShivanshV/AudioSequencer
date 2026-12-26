@@ -60,3 +60,44 @@ def music(seconds: float, rate: int = 22050, seed: int = 0) -> np.ndarray:
         t += rng.exponential(0.15)
     out = out[:n]
     return (0.8 * out / np.max(np.abs(out))).astype(np.float32)
+
+
+def speed_up(samples: np.ndarray, ratio: float, keep_pitch: bool) -> np.ndarray:
+    """Play ``samples`` ``ratio`` times as fast (ratio = old duration / new duration).
+
+    Pitch kept: WSOLA time stretch (numpy only, D-051). Pitch not kept: plain resampling, which
+    shifts pitch with speed like a DJ's pitch fader.
+    """
+    from fractions import Fraction
+
+    from scipy.signal import resample_poly
+
+    x = np.asarray(samples, dtype=np.float64)
+    if not keep_pitch:
+        f = Fraction(1.0 / ratio).limit_denominator(1000)
+        return resample_poly(x, f.numerator, f.denominator).astype(np.float32)
+    size, hop, tol = 1024, 512, 256
+    window = np.hanning(size + 1)[:size]  # periodic Hann: 50% overlaps sum to one
+    n_out = int(len(x) / ratio)
+    out = np.zeros(n_out + size)
+    x = np.pad(x, (tol, size + tol))
+    prev = None
+    for k in range(n_out // hop + 1):
+        nominal = int(round(k * hop * ratio)) + tol
+        if prev is None:
+            pos = nominal
+        else:  # pick the offset whose frame best continues the previous one
+            target = x[prev + hop:prev + hop + size]
+            lo = max(0, nominal - tol)
+            region = x[lo:nominal + tol + size]
+            if len(region) < size + 1:
+                pos = nominal
+            else:
+                corr = np.correlate(region, target, mode="valid")
+                pos = lo + int(np.argmax(corr))
+        frame = x[pos:pos + size]
+        if len(frame) < size:
+            break
+        out[k * hop:k * hop + size] += window * frame
+        prev = pos
+    return out[:n_out].astype(np.float32)

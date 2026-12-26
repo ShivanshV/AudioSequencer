@@ -1,8 +1,9 @@
 """Coarse alignment: cross-similarity, diagonal enhancement and a dynamic program along the New Mix.
 
-Output is a list of runs: stretches of New Mix frames that follow one Old Mix diagonal.
-Only same-speed (slope 1) diagonals are searched for now; speed variants (#6) add more
-similarity matrices, each with its own nominal ratio.
+Output is a list of runs: stretches of New Mix frames that follow one Old Mix line
+old = ratio * new + offset (frames). Speed changes (D-043) are searched with speed variants of the
+Old Mix: each is smoothed along its own diagonal, then all are folded into one score matrix in Old
+Mix frames, so the path can follow any slope in the grid. Runs are split where the slope changes.
 """
 from __future__ import annotations
 
@@ -15,13 +16,24 @@ INSERT_SCORE = 0.55     # a frame must beat this similarity to count as matched
 JITTER_COST = 0.08      # old step of 0 or 2 frames instead of 1
 JUMP_COST = 1.5         # jump to anywhere else in the Old Mix
 SWITCH_COST = 0.75      # entering or leaving unmatched (inserted) music
+SPLIT_RESIDUAL = 2.5    # frames off a run's fitted line that mean its slope changed
+MIN_SPLIT_FRAMES = 22   # ~2 s: shortest piece a run is split into
+FIT_FRAMES = 100        # ~9 s: shorter pieces take their ratio from the best speed variant
 
 _DIAG, _SAME, _SKIP, _JUMP, _FROM_INSERT = range(5)
 
 
 @dataclass(frozen=True)
+class Variant:
+    """The Old Mix played ``ratio`` times as fast: frame j is (about) Old Mix frame j * ratio."""
+
+    ratio: float
+    frames: np.ndarray
+
+
+@dataclass(frozen=True)
 class Run:
-    """New frames [new0, new1] (inclusive) following old frame = new frame + offset (frames)."""
+    """New frames [new0, new1] (inclusive) following old frame = ratio * new frame + offset."""
 
     new0: int
     new1: int
@@ -99,9 +111,68 @@ def runs_from_path(path: np.ndarray, min_frames: int = 3) -> list[Run]:
     return runs
 
 
-def coarse_runs(new_frames: np.ndarray, old_frames: np.ndarray) -> list[Run]:
-    """Runs of the New Mix that follow a same-speed diagonal of the Old Mix."""
+def _line(x: np.ndarray, y: np.ndarray) -> tuple[float, float, float]:
+    """Least-squares y = a*x + b; returns a, b and the sum of squared residuals."""
+    a, b = np.polyfit(x, y, 1)
+    return float(a), float(b), float(np.sum((y - (a * x + b)) ** 2))
+
+
+def _split_by_slope(x: np.ndarray, y: np.ndarray) -> list[tuple[int, int]]:
+    """Index ranges [i, j) of the path that each follow one straight line (Lesson 1, spike 1)."""
+    n = len(x)
+    if n < 2 * MIN_SPLIT_FRAMES:
+        return [(0, n)]
+    a, b, _ = _line(x, y)
+    if np.max(np.abs(y - (a * x + b))) <= SPLIT_RESIDUAL:
+        return [(0, n)]
+    best, cut = np.inf, None
+    for k in range(MIN_SPLIT_FRAMES, n - MIN_SPLIT_FRAMES + 1, 2):
+        sse = _line(x[:k], y[:k])[2] + _line(x[k:], y[k:])[2]
+        if sse < best:
+            best, cut = sse, k
+    left, right = _split_by_slope(x[:cut], y[:cut]), _split_by_slope(x[cut:], y[cut:])
+    return left + [(i + cut, j + cut) for i, j in right]
+
+
+def _runs(path: np.ndarray, which: np.ndarray, ratios: np.ndarray) -> list[Run]:
+    """Near-diagonal stretches of the path, split where the slope changes, each with a ratio."""
+    out = []
+    for run in runs_from_path(path):
+        x = np.arange(run.new0, run.new1 + 1)
+        y = path[x].astype(np.float64)
+        for i, j in _split_by_slope(x, y):
+            xs, ys = x[i:j], y[i:j]
+            if len(xs) < 3:
+                continue
+            ratio = float(np.median(ratios[which[xs, path[xs]]]))
+            if len(xs) >= FIT_FRAMES:
+                fitted = _line(xs, ys)[0]
+                if abs(fitted - ratio) < 0.05:
+                    ratio = fitted
+            out.append(Run(int(xs[0]), int(xs[-1]), float(np.median(ys - ratio * xs)), ratio))
+    return out
+
+
+def coarse_runs(new_frames: np.ndarray, old_frames: np.ndarray,
+                variants: tuple[Variant, ...] = ()) -> list[Run]:
+    """Runs of the New Mix that follow a line of the Old Mix, at same speed or any variant's."""
     if len(new_frames) == 0 or len(old_frames) == 0:
         return []
-    sim = new_frames @ old_frames.T
-    return runs_from_path(best_path(smooth_diagonals(sim)))
+    score = smooth_diagonals(new_frames @ old_frames.T)
+    which = np.zeros(score.shape, dtype=np.int8)
+    ratios = np.array([1.0] + [v.ratio for v in variants])
+    m = score.shape[1]
+    for k, v in enumerate(variants, start=1):
+        if len(v.frames) == 0:
+            continue
+        smoothed = smooth_diagonals(new_frames @ v.frames.T)
+        cols = np.rint(np.arange(m) / v.ratio).astype(np.int64)
+        inside = cols < smoothed.shape[1]
+        folded = smoothed[:, np.minimum(cols, smoothed.shape[1] - 1)]
+        folded[:, ~inside] = -1.0
+        del smoothed
+        better = folded > score
+        np.copyto(score, folded, where=better)
+        which[better] = k
+        del folded, better
+    return _runs(best_path(score), which, ratios)
