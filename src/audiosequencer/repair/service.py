@@ -16,6 +16,7 @@ from audiosequencer.engine import (
     Cue, CueOutcome, Gap, MusicMap, Outcome, Span, build_music_map, load_audio, overlap_warnings,
     place_cues)
 from audiosequencer.refusals import Refusal
+from audiosequencer.repair.report import render_report, report_name
 from audiosequencer.showformat import Show, ShowFile, load_show_file
 from audiosequencer.showformat.qxw_writer import NewAudio, Placement, write_repaired_show
 
@@ -111,6 +112,7 @@ class RepairResult:
 class SaveResult:
     path: Path
     warnings: tuple[RepairWarning, ...]
+    report_path: Path
 
 
 T = TypeVar("T")
@@ -142,17 +144,19 @@ def repair(show_path: str | Path, show_id: int, new_mix_path: str | Path) -> Rep
 
 
 def save(result: RepairResult, output_path: str | Path) -> SaveResult:
-    """Write the repaired show to ``output_path``."""
+    """Write the repaired show to ``output_path`` and the report beside it (D-034)."""
     output_path = Path(output_path)
+    report_path = output_path.with_name(report_name(output_path.stem))
 
     def run() -> SaveResult:
         text = result._render(output_path.parent)
         try:
             output_path.write_bytes(text.encode("utf-8"))
+            report_path.write_bytes(render_report(result).encode("utf-8"))
         except OSError:
             raise SaveFailed(f"The repaired show could not be saved to {output_path}. Check "
                              "that the folder exists and you can write to it.") from None
-        return SaveResult(output_path, ())
+        return SaveResult(output_path, (), report_path)
     return _plainly("saving the repaired show", SaveFailed, run)
 
 
