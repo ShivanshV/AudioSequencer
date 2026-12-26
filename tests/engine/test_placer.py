@@ -2,7 +2,8 @@
 import pytest
 
 from audiosequencer.engine import (
-    Cue, EditPoint, Gap, MatchedSegment, MusicMap, Outcome, Span, place_cues)
+    Cue, EditPoint, Gap, MatchedSegment, MusicMap, Outcome, OverlapWarning, Span, overlap_warnings,
+    place_cues)
 
 
 def seg(old0, old1, new0, new1, confidence=1.0):
@@ -111,3 +112,77 @@ def test_every_cue_gets_exactly_one_outcome_in_input_order():
     assert [o.cue_id for o in outcomes] == ["moved", "cut", "flagged", "moved-too"]
     assert [o.outcome for o in outcomes] == [Outcome.MOVED, Outcome.CUT, Outcome.FLAGGED, Outcome.MOVED]
     assert all(o.reason for o in outcomes if o.outcome is not Outcome.MOVED)
+
+
+# --- Edge rules (D-035, D-005/D-047, D-039) ---
+
+AUDIO_AT_10S = (Span(10_000.0, 610_000.0),)
+
+
+def test_cue_before_the_first_audio_cue_keeps_its_offset_from_the_new_audio_cue_start():
+    # Audio Cue at Show 10 s; the new one starts there too, so a Cue at Show 4 s stays at 4 s.
+    outcome = place_one(Cue("pre", 4_000.0, 3_000.0), audio=AUDIO_AT_10S)
+    assert (outcome.outcome, outcome.start_ms, outcome.duration_ms) == (Outcome.MOVED, 4_000.0, 3_000.0)
+
+
+def test_cue_after_the_old_mix_end_keeps_its_offset_from_the_new_mix_end_when_the_ending_survives():
+    # Old Mix ends at 600 s; its last 440 s are the New Mix's ending (new end 560 s).
+    outcome = place_one(Cue("post", 605_000.0, 2_000.0))
+    assert (outcome.outcome, outcome.start_ms, outcome.duration_ms) == (Outcome.MOVED, 565_000.0, 2_000.0)
+
+
+@pytest.mark.parametrize("mmap, new_start", [
+    # The old ending (old 500-600 s) was removed: the New Mix ends at 500 s.
+    (music_map(seg(0, 500_000, 0, 500_000)), 505_000.0),
+    # The old ending is kept, but new music follows it: the New Mix ends at 630 s.
+    (music_map(seg(0, 600_000, 0, 600_000), gaps=((600_000, 630_000),), edit_points=(600_000,)), 635_000.0),
+])
+def test_cue_after_the_old_mix_end_is_flagged_from_the_new_mix_end_when_the_ending_does_not_survive(
+        mmap, new_start):
+    outcome = place_one(Cue("post", 605_000.0, 2_000.0), mmap=mmap)
+    assert (outcome.outcome, outcome.start_ms, outcome.duration_ms) == (Outcome.FLAGGED, new_start, 2_000.0)
+    assert "ending" in outcome.reason.lower()
+
+
+# Two stitched Audio Cues: song 1 at Show 0-100 s, 10 s of silence, song 2 at Show 110-300 s.
+TWO_SONGS = (Span(0.0, 100_000.0), Span(110_000.0, 300_000.0))
+
+
+@pytest.mark.parametrize("mmap, new_start", [
+    # Old 40-60 s and the silence were removed: song 1 now ends at new 80 s.
+    (music_map(seg(0, 40_000, 0, 40_000), seg(60_000, 100_000, 40_000, 80_000),
+               seg(110_000, 300_000, 80_000, 270_000), edit_points=(40_000, 80_000)), 84_000.0),
+    # Nothing changed, and the silence itself was matched: still Flagged.
+    (music_map(seg(0, 300_000, 0, 300_000)), 104_000.0),
+])
+def test_cue_in_the_silence_between_stitched_audio_cues_is_flagged_from_the_preceding_song_end(
+        mmap, new_start):
+    outcome = place_one(Cue("between", 104_000.0, 1_000.0), audio=TWO_SONGS, mmap=mmap)
+    assert (outcome.outcome, outcome.start_ms, outcome.duration_ms) == (Outcome.FLAGGED, new_start, 1_000.0)
+    assert "between" in outcome.reason.lower()
+
+
+def test_moved_cue_in_a_slowed_down_section_has_start_and_duration_scaled_to_cover_the_same_music():
+    # Old 200-257 s now plays at 0.95x, filling new 200-260 s (D-005, D-047).
+    mmap = music_map(seg(0, 200_000, 0, 200_000), seg(200_000, 257_000, 200_000, 260_000),
+                     edit_points=(200_000,))
+    outcome = place_one(Cue("slow", 219_000.0, 9_500.0), mmap=mmap)
+    assert outcome.outcome is Outcome.MOVED
+    assert outcome.start_ms == pytest.approx(220_000.0, abs=1e-6)  # 19 s of old music -> 20 s
+    assert outcome.duration_ms == pytest.approx(10_000.0, abs=1e-6)  # 9.5 s of old music -> 10 s
+
+
+# Audio Cue at Show 10 s; the first 8 s of the Old Mix (its intro) were removed.
+INTRO_CUT = music_map(seg(8_000, 600_000, 0, 592_000))
+
+
+def test_moved_cues_that_end_up_overlapping_are_left_as_placed_and_warned_about_by_name():
+    cues = [Cue("pre", 5_000.0, 10_000.0),    # before the music: stays at Show 5-15 s
+            Cue("early", 6_000.0, 2_000.0),   # already overlapped "pre": no new warning
+            Cue("music", 20_000.0, 5_000.0),  # old 10 s, now new 2 s: Show 12-17 s, into "pre"
+            Cue("later", 40_000.0, 5_000.0)]  # Show 32-37 s: clear of everything
+    outcomes = place_cues(cues, AUDIO_AT_10S, INTRO_CUT)
+    assert [(o.outcome, o.start_ms, o.duration_ms) for o in outcomes] == [
+        (Outcome.MOVED, 5_000.0, 10_000.0), (Outcome.MOVED, 6_000.0, 2_000.0),
+        (Outcome.MOVED, 12_000.0, 5_000.0), (Outcome.MOVED, 32_000.0, 5_000.0)]
+    assert overlap_warnings(cues, outcomes) == (OverlapWarning(("pre", "music")),)

@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from audiosequencer.engine.contracts import Cue, CueOutcome, MatchedSegment, MusicMap, Outcome, Span
+from audiosequencer.engine.contracts import (
+    Cue, CueOutcome, MatchedSegment, MusicMap, Outcome, OverlapWarning, Span)
 
 NEAR_EDIT_MS = 100.0
 """A Cue starting or ending this close to an Edit Point (New Mix time) is Flagged (spike 1 EDGE_MARGIN)."""
@@ -16,20 +17,61 @@ NEAR_EDIT_MS = 100.0
 LOW_CONFIDENCE = 0.6
 """Segments with confidence below this are low confidence; their Cues are Flagged (spike 1 lowconf)."""
 
+ENDING_MATCH_MS = NEAR_EDIT_MS
+"""The old ending survives if a segment ends this close to both the Old Mix end and the New Mix end."""
+
 CUT_REASON = "Its music is not in the New Mix."
 CROSSES_EDIT_REASON = "It crosses an edit in the music, so it was trimmed at the edit."
 NEAR_EDIT_REASON = "It starts or ends near an edit in the music."
 LOW_CONFIDENCE_REASON = "Its music was found with low confidence."
+ENDING_CHANGED_REASON = ("It is after the old music ends, and the music has a different ending now, "
+                         "so it was kept at the same distance from the new end.")
+BETWEEN_SONGS_REASON = ("It is in the silence between two songs, so it was kept at the same distance "
+                        "from the end of the song before; check which song it belongs to.")
 
 
 def place_cues(cues: Sequence[Cue], audio_cue_spans: Sequence[Span],
                music_map: MusicMap) -> tuple[CueOutcome, ...]:
     """One outcome per Cue, in input order."""
+    return tuple(_place(cue, audio_cue_spans, music_map) for cue in cues)
+
+
+def overlap_warnings(cues: Sequence[Cue], outcomes: Sequence[CueOutcome]) -> tuple[OverlapWarning, ...]:
+    """Pairs of Moved Cues that overlap as placed but did not overlap before (D-039).
+
+    ``outcomes`` are ``place_cues(cues, ...)``'s, in the same order as ``cues``.
+    """
+    moved = [(Span(c.start_ms, c.start_ms + c.duration_ms), Span(o.start_ms, o.start_ms + o.duration_ms), c.id)
+             for c, o in zip(cues, outcomes) if o.outcome is Outcome.MOVED]
+    return tuple(OverlapWarning((a_id, b_id))
+                 for i, (a_old, a_new, a_id) in enumerate(moved)
+                 for b_old, b_new, b_id in moved[i + 1:]
+                 if _overlap(a_new, b_new) and not _overlap(a_old, b_old))
+
+
+def _overlap(a: Span, b: Span) -> bool:
+    return a.start_ms < b.end_ms and b.start_ms < a.end_ms
+
+
+def _place(cue: Cue, audio_cue_spans: Sequence[Span], music_map: MusicMap) -> CueOutcome:
     origin = audio_cue_spans[0].start_ms
-    return tuple(_place(cue, origin, music_map) for cue in cues)
-
-
-def _place(cue: Cue, origin: float, music_map: MusicMap) -> CueOutcome:
+    if cue.start_ms < origin:
+        # Before the first Audio Cue: same offset from the new Audio Cue start, which is unchanged (D-035).
+        return CueOutcome(cue.id, Outcome.MOVED, cue.start_ms, cue.duration_ms)
+    for before, after in zip(audio_cue_spans, audio_cue_spans[1:]):
+        if before.end_ms <= cue.start_ms < after.start_ms:
+            # In the silence between stitched Audio Cues: always Flagged, from the preceding song's end (D-035).
+            song_end = _old_point_to_new(before.end_ms - origin, music_map)
+            new_start = cue.start_ms if song_end is None else origin + song_end + (cue.start_ms - before.end_ms)
+            return CueOutcome(cue.id, Outcome.FLAGGED, new_start, cue.duration_ms, BETWEEN_SONGS_REASON)
+    old_end = audio_cue_spans[-1].end_ms
+    if cue.start_ms >= old_end:
+        # After the Old Mix ends: same offset from the New Mix end (D-035).
+        new_end = _new_mix_end(music_map)
+        new_start = origin + new_end + (cue.start_ms - old_end)
+        if _ending_survives(old_end - origin, new_end, music_map):
+            return CueOutcome(cue.id, Outcome.MOVED, new_start, cue.duration_ms)
+        return CueOutcome(cue.id, Outcome.FLAGGED, new_start, cue.duration_ms, ENDING_CHANGED_REASON)
     old = Span(cue.start_ms - origin, cue.start_ms - origin + cue.duration_ms)
     segment = _segment_for(old, music_map.segments)
     if segment is None:
@@ -45,6 +87,25 @@ def _place(cue: Cue, origin: float, music_map: MusicMap) -> CueOutcome:
         reasons.append(LOW_CONFIDENCE_REASON)
     outcome = Outcome.FLAGGED if reasons else Outcome.MOVED
     return CueOutcome(cue.id, outcome, new.start_ms + origin, new.duration_ms, " ".join(reasons))
+
+
+def _new_mix_end(music_map: MusicMap) -> float:
+    """New Mix length (New Mix time): segments and Gaps together cover the whole New Mix."""
+    return max(span.end_ms for span in [*(s.new for s in music_map.segments),
+                                         *(g.new for g in music_map.gaps)])
+
+
+def _old_point_to_new(old_ms: float, music_map: MusicMap) -> float | None:
+    """Where an Old Mix instant (end-inclusive, so a song's last instant counts) is in the New Mix."""
+    for segment in music_map.segments:
+        if segment.old.start_ms < old_ms <= segment.old.end_ms:
+            return _to_new(segment, old_ms)
+    return None
+
+
+def _ending_survives(old_end: float, new_end: float, music_map: MusicMap) -> bool:
+    return any(abs(s.old.end_ms - old_end) <= ENDING_MATCH_MS and abs(s.new.end_ms - new_end) <= ENDING_MATCH_MS
+               for s in music_map.segments)
 
 
 def _segment_for(old: Span, segments: Sequence[MatchedSegment]) -> MatchedSegment | None:

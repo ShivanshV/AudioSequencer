@@ -106,3 +106,13 @@ class CueOutcome:
     duration_ms: float | None
     reason: str = ""
     extra_occurrences: tuple[Span, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class OverlapWarning:
+    """Two Moved Cues that overlap in the repaired Show but did not before; left as placed (D-039).
+
+    ``cue_ids`` are in input order.
+    """
+
+    cue_ids: tuple[str, str]
