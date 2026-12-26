@@ -2,7 +2,7 @@
 import pytest
 
 from audiosequencer.engine import (
-    Cue, EditPoint, Gap, MatchedSegment, MusicMap, Outcome, OverlapWarning, Span, overlap_warnings,
+    AmbiguousRegion, Cue, EditPoint, Gap, MatchedSegment, MusicMap, Outcome, OverlapWarning, Span, overlap_warnings,
     place_cues)
 
 
@@ -186,3 +186,65 @@ def test_moved_cues_that_end_up_overlapping_are_left_as_placed_and_warned_about_
         (Outcome.MOVED, 5_000.0, 10_000.0), (Outcome.MOVED, 6_000.0, 2_000.0),
         (Outcome.MOVED, 12_000.0, 5_000.0), (Outcome.MOVED, 32_000.0, 5_000.0)]
     assert overlap_warnings(cues, outcomes) == (OverlapWarning(("pre", "music")),)
+
+
+# --- Repeats (D-036, spike 1 lesson 4) ---
+
+# Old 60-100 s (a chorus) is played twice: new 0-100 s, then again at new 100-140 s, then old 100 s-end.
+CHORUS_TWICE = music_map(seg(0, 100_000, 0, 100_000), seg(60_000, 100_000, 100_000, 140_000),
+                         seg(100_000, 600_000, 140_000, 640_000), edit_points=(100_000, 140_000))
+
+
+def test_cue_on_music_used_twice_is_moved_to_the_first_occurrence_with_the_second_as_extra():
+    outcome = place_one(Cue("chorus", 70_000.0, 5_000.0), mmap=CHORUS_TWICE)
+    assert (outcome.outcome, outcome.start_ms, outcome.duration_ms) == (Outcome.MOVED, 70_000.0, 5_000.0)
+    assert outcome.extra_occurrences == (Span(110_000.0, 115_000.0),)
+
+
+def test_extra_occurrences_are_in_show_time():
+    outcome = place_one(Cue("chorus", 80_000.0, 5_000.0), audio=(Span(10_000.0, 610_000.0),),
+                        mmap=CHORUS_TWICE)
+    assert (outcome.start_ms, outcome.extra_occurrences) == (80_000.0, (Span(120_000.0, 125_000.0),))
+
+
+def test_cue_on_music_used_once_has_no_extra_occurrences():
+    assert place_one(Cue("verse", 30_000.0, 5_000.0), mmap=CHORUS_TWICE).extra_occurrences == ()
+
+
+def test_cue_near_an_edit_at_only_its_extra_occurrence_is_flagged():
+    # Old 60.05 s is clear of edits at new 60.05 s, but its second occurrence starts at new 100.05 s.
+    outcome = place_one(Cue("n", 60_050.0, 2_000.0), mmap=CHORUS_TWICE)
+    assert (outcome.outcome, outcome.start_ms) == (Outcome.FLAGGED, 60_050.0)
+    assert outcome.extra_occurrences == (Span(100_050.0, 102_050.0),)
+    assert "near an edit" in outcome.reason.lower()
+
+
+# Old 150-200 s and old 200-250 s are identical; the New Mix kept one copy (new 0-200 s <- old 0-200 s,
+# new 200 s- <- old 250 s-), but which one is unknowable from the audio (deleted repeat, spike 1).
+DELETED_REPEAT = MusicMap(
+    (seg(0, 200_000, 0, 200_000), seg(250_000, 600_000, 200_000, 550_000)), (), (EditPoint(200_000),),
+    (AmbiguousRegion(Span(150_000, 200_000), same_as=Span(200_000, 250_000)),
+     AmbiguousRegion(Span(200_000, 250_000), same_as=Span(150_000, 200_000))), 0.9)
+
+
+def test_cue_on_an_ambiguous_repeat_is_flagged_at_its_mapped_time_with_a_reason():
+    outcome = place_one(Cue("r", 170_000.0, 5_000.0), mmap=DELETED_REPEAT)
+    assert (outcome.outcome, outcome.start_ms, outcome.duration_ms) == (Outcome.FLAGGED, 170_000.0, 5_000.0)
+    assert "repeat" in outcome.reason.lower()
+
+
+def test_cue_on_the_unplaced_copy_of_an_ambiguous_repeat_is_flagged_where_the_other_copy_is():
+    # Old 220 s is not mapped, but it is identical to old 170 s, which is at new 170 s.
+    outcome = place_one(Cue("r2", 220_000.0, 5_000.0), mmap=DELETED_REPEAT)
+    assert (outcome.outcome, outcome.start_ms, outcome.duration_ms) == (Outcome.FLAGGED, 170_000.0, 5_000.0)
+    assert "repeat" in outcome.reason.lower()
+
+
+def test_cue_partly_on_an_ambiguous_repeat_is_flagged():
+    outcome = place_one(Cue("edge", 145_000.0, 10_000.0), mmap=DELETED_REPEAT)
+    assert (outcome.outcome, outcome.start_ms) == (Outcome.FLAGGED, 145_000.0)
+    assert "repeat" in outcome.reason.lower()
+
+
+def test_cue_clear_of_an_ambiguous_repeat_is_moved():
+    assert place_one(Cue("clear", 100_000.0, 5_000.0), mmap=DELETED_REPEAT).outcome is Outcome.MOVED

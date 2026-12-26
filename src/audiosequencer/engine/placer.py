@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from audiosequencer.engine.contracts import (
-    Cue, CueOutcome, MatchedSegment, MusicMap, Outcome, OverlapWarning, Span)
+    AmbiguousRegion, Cue, CueOutcome, MatchedSegment, MusicMap, Outcome, OverlapWarning, Span)
 
 NEAR_EDIT_MS = 100.0
 """A Cue starting or ending this close to an Edit Point (New Mix time) is Flagged (spike 1 EDGE_MARGIN)."""
@@ -26,6 +26,8 @@ NEAR_EDIT_REASON = "It starts or ends near an edit in the music."
 LOW_CONFIDENCE_REASON = "Its music was found with low confidence."
 ENDING_CHANGED_REASON = ("It is after the old music ends, and the music has a different ending now, "
                          "so it was kept at the same distance from the new end.")
+AMBIGUOUS_REASON = ("Its music is repeated identically in the old music, so it could belong to either "
+                    "copy; check which one.")
 BETWEEN_SONGS_REASON = ("It is in the silence between two songs, so it was kept at the same distance "
                         "from the end of the song before; check which song it belongs to.")
 
@@ -73,9 +75,37 @@ def _place(cue: Cue, audio_cue_spans: Sequence[Span], music_map: MusicMap) -> Cu
             return CueOutcome(cue.id, Outcome.MOVED, new_start, cue.duration_ms)
         return CueOutcome(cue.id, Outcome.FLAGGED, new_start, cue.duration_ms, ENDING_CHANGED_REASON)
     old = Span(cue.start_ms - origin, cue.start_ms - origin + cue.duration_ms)
-    segment = _segment_for(old, music_map.segments)
-    if segment is None:
-        return CueOutcome(cue.id, Outcome.CUT, None, None, CUT_REASON)
+    ambiguous = [r for r in music_map.ambiguous if _overlap(old, r.old)]
+    segments = _segments_for(old, music_map.segments)
+    if not segments:
+        old, segments = _other_copy(old, ambiguous, music_map.segments)
+        if not segments:
+            return CueOutcome(cue.id, Outcome.CUT, None, None, CUT_REASON)
+    placements = [_placement(old, segment, music_map) for segment in segments]
+    (first, _), extras = placements[0], placements[1:]
+    reasons = list(dict.fromkeys(r for _, rs in placements for r in rs))
+    if ambiguous:
+        reasons.append(AMBIGUOUS_REASON)
+    outcome = Outcome.FLAGGED if reasons else Outcome.MOVED
+    return CueOutcome(cue.id, outcome, first.start_ms + origin, first.duration_ms, " ".join(reasons),
+                      tuple(Span(new.start_ms + origin, new.end_ms + origin) for new, _ in extras))
+
+
+def _other_copy(old: Span, ambiguous: Sequence[AmbiguousRegion],
+                segments: Sequence[MatchedSegment]) -> tuple[Span, list[MatchedSegment]]:
+    """The Cue moved onto the identical copy of its music, and that copy's occurrences, if found."""
+    for region in ambiguous:
+        if region.same_as is not None:
+            shift = region.same_as.start_ms - region.old.start_ms
+            moved = Span(old.start_ms + shift, old.end_ms + shift)
+            found = _segments_for(moved, segments)
+            if found:
+                return moved, found
+    return old, []
+
+
+def _placement(old: Span, segment: MatchedSegment, music_map: MusicMap) -> tuple[Span, list[str]]:
+    """Where one occurrence of the Cue's music puts it (New Mix time), and why to flag it."""
     kept = Span(max(old.start_ms, segment.old.start_ms), min(old.end_ms, segment.old.end_ms))
     new = Span(_to_new(segment, kept.start_ms), _to_new(segment, kept.end_ms))
     reasons = []
@@ -85,8 +115,7 @@ def _place(cue: Cue, audio_cue_spans: Sequence[Span], music_map: MusicMap) -> Cu
         reasons.append(NEAR_EDIT_REASON)
     if segment.confidence < LOW_CONFIDENCE:
         reasons.append(LOW_CONFIDENCE_REASON)
-    outcome = Outcome.FLAGGED if reasons else Outcome.MOVED
-    return CueOutcome(cue.id, outcome, new.start_ms + origin, new.duration_ms, " ".join(reasons))
+    return new, reasons
 
 
 def _new_mix_end(music_map: MusicMap) -> float:
@@ -108,14 +137,15 @@ def _ending_survives(old_end: float, new_end: float, music_map: MusicMap) -> boo
                for s in music_map.segments)
 
 
-def _segment_for(old: Span, segments: Sequence[MatchedSegment]) -> MatchedSegment | None:
-    """The segment holding the Cue's start; else the earliest one holding any of its music."""
-    for segment in segments:
-        if segment.old.start_ms <= old.start_ms < segment.old.end_ms:
-            return segment
+def _segments_for(old: Span, segments: Sequence[MatchedSegment]) -> list[MatchedSegment]:
+    """Every occurrence of the Cue's music, in New Mix order: the segments holding its start;
+    if none, the earliest one holding any of its music (D-036)."""
+    holding = [s for s in segments if s.old.start_ms <= old.start_ms < s.old.end_ms]
+    if holding:
+        return holding
     overlapping = [s for s in segments
                    if s.old.start_ms < old.end_ms and old.start_ms < s.old.end_ms]
-    return min(overlapping, key=lambda s: s.old.start_ms, default=None)
+    return [min(overlapping, key=lambda s: s.old.start_ms)] if overlapping else []
 
 
 def _near_edit(new: Span, music_map: MusicMap) -> bool:

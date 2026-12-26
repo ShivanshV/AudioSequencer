@@ -52,9 +52,14 @@ class EditPoint:
 
 @dataclass(frozen=True)
 class AmbiguousRegion:
-    """Old Mix range whose music is identical elsewhere, so a Cue there could belong to either copy."""
+    """Old Mix range whose music is identical elsewhere, so a Cue there could belong to either copy.
+
+    ``same_as`` is the Old Mix range holding the identical copy (same length), when known; the
+    placer uses it to place a Cue whose own copy is not in the New Mix.
+    """
 
     old: Span
+    same_as: Span | None = None
 
 
 @dataclass(frozen=True)
