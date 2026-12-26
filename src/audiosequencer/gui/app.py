@@ -1,17 +1,24 @@
-"""The main window: drop or open the show and the New Mix, pick a Show, Repair, review, Save.
+"""The main window: drop or open the show and the New Mix, pick a Show, Repair. Repair saves the
+repaired copy straight away beside the New Mix, then shows the counts and warnings with buttons
+to open the report and to show the file in Finder or Explorer (D-055).
 
-Thin by design (SPEC "Modules" 4, ADR 0002): every decision is made by the Repair seam, the only
-part of the package imported here. Matching runs on a worker thread so the window stays live.
+Thin by design (SPEC "Modules" 4, ADR 0002): every decision, naming the saved copy included, is
+made by the Repair seam, the only part of the package imported here. Matching runs on a worker
+thread so the window stays live. No colour is set by hand except on the low-match banner, so text
+and backgrounds follow the system light or dark appearance.
 """
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
+from typing import Protocol
 
-from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
-    QProgressBar, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
+    QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 import audiosequencer.repair as repair
 
@@ -19,6 +26,36 @@ SHOW_FILTER = "QLC+ show (*.qxw);;All files (*)"
 AUDIO_FILTER = "Audio (*.wav *.mp3 *.flac *.ogg);;All files (*)"
 HINT = "Choose a show file, a Show that can be repaired, and the New Mix."
 UNEXPECTED = "Something unexpected went wrong. Your original files were not changed."
+REVEAL_LABEL = {"darwin": "Show in Finder", "win32": "Show in Explorer"}
+
+
+def reveal_command(path: Path, platform: str) -> list[str] | None:
+    """The command that shows ``path`` selected in the file manager, or None where there is none
+    (Linux: the folder is opened instead)."""
+    if platform == "darwin":
+        return ["open", "-R", str(path)]
+    if platform == "win32":
+        return ["explorer", f"/select,{path}"]
+    return None
+
+
+class Desktop(Protocol):
+    def open_file(self, path: Path) -> None: ...
+    def reveal(self, path: Path) -> None: ...
+
+
+class SystemDesktop:
+    """Opens files with their default app and shows them in Finder or Explorer."""
+
+    def open_file(self, path: Path) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def reveal(self, path: Path) -> None:
+        command = reveal_command(path, sys.platform)
+        if command is None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+        else:
+            subprocess.Popen(command)  # noqa: S603  (fixed program, our own path)
 
 
 class DropZone(QFrame):
@@ -32,7 +69,10 @@ class DropZone(QFrame):
         self.setAcceptDrops(True)
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setMinimumHeight(90)
-        self._title = QLabel(f"<b>{title}</b>")
+        self._title = QLabel(title)
+        font = self._title.font()
+        font.setBold(True)
+        self._title.setFont(font)
         self._file = QLabel("Drop a file here, or click Open.")
         self._file.setWordWrap(True)
         open_button = QPushButton("Open…")
@@ -68,7 +108,8 @@ def _dropped_file(event) -> Path | None:
 
 
 class RepairWorker(QObject):
-    """Runs one Repair off the UI thread; reports back a result or a plain-language message."""
+    """Runs one Repair and saves the repaired copy (D-055) off the UI thread; reports back
+    ``(RepairResult, SaveResult)`` or a plain-language message."""
 
     done = Signal(object)
     failed = Signal(str)
@@ -80,7 +121,8 @@ class RepairWorker(QObject):
     @Slot()
     def run(self) -> None:
         try:
-            self.done.emit(repair.repair(*self._args))
+            result = repair.repair(*self._args)
+            self.done.emit((result, repair.save_repaired(result)))
         except repair.Refusal as refusal:
             self.failed.emit(refusal.message)
         except Exception:  # noqa: BLE001  (never show exception text, SPEC "Contracts")
@@ -88,14 +130,15 @@ class RepairWorker(QObject):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, desktop: Desktop | None = None):
         super().__init__()
+        self._desktop = desktop or SystemDesktop()
         self.setWindowTitle("AudioSequencer: repair a show for a new mix")
         self.resize(900, 700)
         self._show_path: Path | None = None
         self._new_mix_path: Path | None = None
         self._shows: tuple[repair.ShowChoice, ...] = ()
-        self._result: repair.RepairResult | None = None
+        self._saved: repair.SaveResult | None = None
         self._thread: QThread | None = None
         self._worker: RepairWorker | None = None
 
@@ -123,11 +166,15 @@ class MainWindow(QMainWindow):
         self._banner.setStyleSheet("background: #ffe08a; color: #222; font-weight: bold; "
                                    "font-size: 15px; padding: 10px; border: 2px solid #c98a00;")
         self._banner.setVisible(False)
-        self._summary = QTextBrowser()
-        self._summary.setOpenLinks(False)
-        self._summary.setPlaceholderText("The summary of the repair appears here, before you save.")
-        self._save_button = QPushButton("Save repaired show…")
-        self._save_button.clicked.connect(self._save)
+        self._result_view = QLabel()
+        self._result_view.setTextFormat(Qt.TextFormat.PlainText)
+        self._result_view.setWordWrap(True)
+        self._result_view.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._result_view.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self._open_report_button = QPushButton("Open report")
+        self._open_report_button.clicked.connect(self._open_report)
+        self._reveal_button = QPushButton(REVEAL_LABEL.get(sys.platform, "Show in folder"))
+        self._reveal_button.clicked.connect(self._reveal)
 
         zones = QHBoxLayout()
         zones.addWidget(self._show_zone)
@@ -145,8 +192,12 @@ class MainWindow(QMainWindow):
         layout.addLayout(repair_row)
         layout.addWidget(self._status)
         layout.addWidget(self._banner)
-        layout.addWidget(self._summary, stretch=1)
-        layout.addWidget(self._save_button, alignment=Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(self._result_view, stretch=1)
+        result_buttons = QHBoxLayout()
+        result_buttons.addStretch(1)
+        result_buttons.addWidget(self._open_report_button)
+        result_buttons.addWidget(self._reveal_button)
+        layout.addLayout(result_buttons)
         central = QWidget()
         central.setLayout(layout)
         self.setCentralWidget(central)
@@ -186,7 +237,7 @@ class MainWindow(QMainWindow):
 
     @Slot(int)
     def _show_changed(self, _index: int) -> None:
-        """A Repair belongs to one Show: choosing another drops it, so Save cannot write it."""
+        """A Repair belongs to one Show: choosing another drops its result from the window."""
         self._clear_result()
         self._update_controls()
 
@@ -211,8 +262,9 @@ class MainWindow(QMainWindow):
         self._repair_button.setEnabled(ready and not busy)
         self._show_zone.setEnabled(not busy)
         self._mix_zone.setEnabled(not busy)
-        self._save_button.setEnabled(self._result is not None and not busy)
-        if not busy and self._result is None:
+        self._open_report_button.setEnabled(self._saved is not None and not busy)
+        self._reveal_button.setEnabled(self._saved is not None and not busy)
+        if not busy and self._saved is None:
             if not ready and self._status.text() in ("", HINT):
                 self._status.setText(HINT)
             elif ready and self._status.text() == HINT:
@@ -240,17 +292,30 @@ class MainWindow(QMainWindow):
         self._thread.start()
 
     @Slot(object)
-    def _repaired(self, result: repair.RepairResult) -> None:
-        self._result = result
-        self._status.setText("Repair done. Check the summary, then save.")
+    def _repaired(self, done: tuple[repair.RepairResult, repair.SaveResult]) -> None:
+        result, saved = done
+        self._saved = saved
+        self._status.setText(f"Repair done. Open {saved.path.name} in QLC+ to check it; the "
+                             "report shows where the program may have gone wrong.")
         low = [w.message for w in result.warnings if w.kind is repair.WarningKind.LOW_MATCH]
         self._banner.setText("\n".join(low))
         self._banner.setVisible(bool(low))
-        self._summary.setHtml(repair.render_report(result))
+        counts = result.counts
+        lines = [f"Saved {saved.path.name}", f"in {saved.path.parent}",
+                 f"Report: {saved.report_path.name}", "",
+                 f"{counts.moved} Moved, {counts.cut} Cut, {counts.flagged} Flagged."]
+        if counts.flagged:
+            lines.append("Flagged Cues are on the muted Flagged Track: move or delete the wrong "
+                         "ones, then unmute it.")
+        others = [w.message for w in (*result.warnings, *saved.warnings)
+                  if w.kind is not repair.WarningKind.LOW_MATCH]
+        if others:
+            lines += ["", "Warnings:", *(f"• {m}" for m in others)]
+        self._result_view.setText("\n".join(lines))
 
     @Slot(str)
     def _repair_failed(self, message: str) -> None:
-        self._status.setText("The repair did not go ahead.")
+        self._status.setText("The repair did not go ahead. Nothing was saved.")
         self._tell("The repair did not go ahead", message)
 
     @Slot()
@@ -264,39 +329,20 @@ class MainWindow(QMainWindow):
         self._update_controls()
 
     def _clear_result(self) -> None:
-        self._result = None
+        self._saved = None
         self._banner.setVisible(False)
-        self._summary.clear()
+        self._result_view.clear()
         self._status.setText("")
 
-    # Save -----------------------------------------------------------------------------------
+    # After the save -------------------------------------------------------------------------
 
-    def _save(self) -> None:
-        result = self._result
-        if result is None:
-            return
-        name, _ = QFileDialog.getSaveFileName(self, "Save the repaired show",
-                                              str(repair.default_save_path(result)), SHOW_FILTER)
-        if not name:
-            return
-        path = Path(name)
-        if path.suffix.lower() != ".qxw":
-            path = path.with_name(path.name + ".qxw")
-        try:
-            saved = repair.save(result, path)
-        except repair.Refusal as refusal:
-            self._tell("The repaired show was not saved", refusal.message)
-            return
-        except Exception:  # noqa: BLE001
-            self._tell("The repaired show was not saved", UNEXPECTED)
-            return
-        self._summary.setHtml(repair.render_report(result, saved.warnings))
-        lines = [f"Saved {saved.path.name} in {saved.path.parent}.",
-                 f"The report is beside it: {saved.report_path.name}."]
-        lines += [w.message for w in saved.warnings]
-        box = QMessageBox.warning if saved.warnings else QMessageBox.information
-        box(self, "Saved", "\n\n".join(lines))
-        self._status.setText(f"Saved {saved.path.name}.")
+    def _open_report(self) -> None:
+        if self._saved is not None:
+            self._desktop.open_file(self._saved.report_path)
+
+    def _reveal(self) -> None:
+        if self._saved is not None:
+            self._desktop.reveal(self._saved.path)
 
     def _tell(self, title: str, message: str) -> None:
         QMessageBox.warning(self, title, message)

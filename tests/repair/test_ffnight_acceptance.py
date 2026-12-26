@@ -67,9 +67,9 @@ def result(folder):
 
 @pytest.fixture(scope="module")
 def saved(result, folder):
-    out = repair.default_save_path(result)
-    assert out.parent == folder and out.name == "FFNight - repaired.qxw"
-    return repair.save(result, out)
+    saved = repair.save_repaired(result)
+    assert saved.path.parent == folder and saved.path.name == "FFNight (repaired).qxw"
+    return saved
 
 
 def spike3() -> dict[tuple[int, float], tuple[Outcome, float | None]]:

@@ -87,11 +87,17 @@ class RepairedCue:
 
 
 @dataclass(frozen=True)
+class OutcomeCounts:
+    moved: int
+    cut: int
+    flagged: int
+
+
+@dataclass(frozen=True)
 class RepairResult:
     """Everything a Repair found, ready to show and to save.
 
-    ``repaired_text`` is the repaired show as saved next to the New Mix (the default location,
-    D-028); ``save`` writes it with the New Mix path relative to wherever it is saved (D-020).
+    ``repaired_text`` is the repaired show as saved next to the New Mix (D-055); ``save`` writes it with the New Mix path relative to wherever it is saved (D-020).
     ``coverage_percent`` is the share of the Old Mix found in the New Mix.
     """
 
@@ -112,6 +118,13 @@ class RepairResult:
     @property
     def outcomes(self) -> tuple[CueOutcome, ...]:
         return tuple(c.outcome for c in self.cues)
+
+    @property
+    def counts(self) -> OutcomeCounts:
+        """How many Cues were Moved, Cut and Flagged, for the short result after a Repair."""
+        kinds = [c.outcome.outcome for c in self.cues]
+        return OutcomeCounts(kinds.count(Outcome.MOVED), kinds.count(Outcome.CUT),
+                             kinds.count(Outcome.FLAGGED))
 
 
 @dataclass(frozen=True)
@@ -153,17 +166,70 @@ def repair(show_path: str | Path, show_id: int, new_mix_path: str | Path) -> Rep
                     lambda: _repair(Path(show_path), show_id, Path(new_mix_path)))
 
 
-def default_save_path(result: RepairResult) -> Path:
-    """Where Save proposes to write: ``<show name> - repaired.qxw`` in the New Mix's folder
-    (D-028), so the relative audio path works (D-020) and the original is never the target."""
-    return result.new_mix_path.parent / f"{result.show_path.stem} - repaired{result.show_path.suffix}"
+MAX_NUMBERED_NAMES = 10_000
+"""How many ``(repaired N)`` names ``save_repaired`` tries before giving up."""
+
+
+def save_repaired(result: RepairResult) -> SaveResult:
+    """Save the repaired copy straight away (D-055): ``<show file> (repaired).qxw`` in the New
+    Mix's folder, so the relative audio path works (D-020), with ``<name> - report.html`` beside
+    it.
+
+    When either name is taken it tries ``(repaired 2)``, ``(repaired 3)``… Both files are made
+    with exclusive create, so nothing that exists, the originals included (D-032), is ever
+    overwritten, even by two saves at once.
+    """
+    folder, stem = result.new_mix_path.parent, result.show_path.stem
+
+    def run() -> SaveResult:
+        for n in range(1, MAX_NUMBERED_NAMES + 1):
+            name = f"{stem} (repaired)" if n == 1 else f"{stem} (repaired {n})"
+            output_path = folder / f"{name}{result.show_path.suffix}"
+            report_path = folder / report_name(name)
+            try:
+                if _claim(output_path):
+                    if _claim(report_path):
+                        return _write(result, output_path, report_path)
+                    output_path.unlink()
+            except OSError:
+                raise _cannot_save(folder) from None
+        raise _cannot_save(folder)
+    return _plainly("saving the repaired show", SaveFailed, run)
+
+
+def _claim(path: Path) -> bool:
+    """Create ``path`` empty if, and only if, nothing is there yet (atomic)."""
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666))
+    except FileExistsError:
+        return False
+    return True
+
+
+def _write(result: RepairResult, output_path: Path, report_path: Path) -> SaveResult:
+    """Fill the two files just claimed; on failure remove them, so no half-saved copy is left."""
+    try:
+        _refuse_originals(result, output_path)
+        warnings = _save_warnings(result, output_path)
+        output_path.write_bytes(result._render(output_path.parent).encode("utf-8"))
+        report_path.write_bytes(render_report(result, warnings).encode("utf-8"))
+    except BaseException:
+        for path in (output_path, report_path):
+            path.unlink(missing_ok=True)
+        raise
+    return SaveResult(output_path, warnings, report_path)
+
+
+def _cannot_save(folder: Path) -> SaveFailed:
+    return SaveFailed(f"The repaired show could not be saved in {folder}. Check that the folder "
+                      "exists and you can write to it.")
 
 
 def save(result: RepairResult, output_path: str | Path) -> SaveResult:
     """Write the repaired show to ``output_path`` and the report beside it (D-034).
 
     Refuses to write over the original show, the Old Mix or the New Mix (D-032), and warns
-    when ``output_path`` is not in the New Mix's folder (D-020).
+    when ``output_path`` is not in the New Mix's folder (D-020). The app uses ``save_repaired``.
     """
     output_path = Path(output_path)
     report_path = output_path.with_name(report_name(output_path.stem))
