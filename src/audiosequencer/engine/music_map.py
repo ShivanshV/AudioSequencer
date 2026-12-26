@@ -18,6 +18,7 @@ from audiosequencer.engine.audio import ANALYSIS_RATE, LoadedAudio
 from audiosequencer.engine.coarse import SMOOTH_FRAMES, coarse_runs
 from audiosequencer.engine.contracts import EditPoint, Gap, MatchedSegment, MusicMap, Span
 from audiosequencer.engine.features import log_mel, normalise_pair, onset_envelope
+from audiosequencer.engine.repeats import ambiguous_regions
 
 COARSE_HOP, COARSE_FFT = 2048, 4096
 FINE_HOP, FINE_FFT = 256, 1024
@@ -274,5 +275,6 @@ def build_music_map(old: LoadedAudio, new: LoadedAudio) -> MusicMap:
         pieces = _refine_edges(_merge(checked), fine, new.length_ms)
     segments = [_segment(p) for p in pieces]
     return MusicMap(segments=tuple(segments), gaps=tuple(_gaps(segments, new.length_ms)),
-                    edit_points=tuple(_edit_points(segments, new.length_ms)), ambiguous=(),
+                    edit_points=tuple(_edit_points(segments, new.length_ms)),
+                    ambiguous=ambiguous_regions(pieces, fine, old_c, new_c, coarse_ms),
                     fraction_found=_fraction_found(segments, old.length_ms))
