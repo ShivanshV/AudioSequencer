@@ -24,3 +24,39 @@ def write_audio(path: Path, frames: int, rate: int = 44100, channels: int = 2) -
     fmt, subtype = FORMATS[path.suffix.lower()]
     sf.write(str(path), tone(frames, rate, channels), rate, format=fmt, subtype=subtype)
     return path
+
+
+def music(seconds: float, rate: int = 22050, seed: int = 0) -> np.ndarray:
+    """Seeded, non-repeating "music": random notes and drum hits at irregular times, mono float32.
+
+    Loudness, register and timbre vary from event to event, so every stretch of a second or two
+    sounds unlike any other and any match the engine finds is a real one.
+    """
+    rng = np.random.default_rng(seed)
+    n = int(round(seconds * rate))
+    out = np.zeros(n + rate, dtype=np.float64)
+    t = 0.0
+    register = 0
+    while t < seconds:
+        start = int(t * rate)
+        m = int(rng.uniform(0.15, 0.8) * rate)
+        tt = np.arange(m) / rate
+        gain = rng.uniform(0.1, 1.0) ** 2
+        if rng.random() < 0.08:
+            register = int(rng.integers(0, 4)) * 12
+        if rng.random() < 0.25:  # drum: noise burst through a random band
+            k = int(rng.integers(1, 24))
+            burst = np.convolve(rng.standard_normal(m), np.ones(k) / k, mode="same")
+            if rng.random() < 0.5:
+                burst = np.diff(burst, prepend=0.0) * 4
+            out[start:start + m] += gain * burst * np.exp(-tt * rng.uniform(10, 40))
+        else:  # note or chord with random harmonics
+            env = np.exp(-tt * rng.uniform(1.0, 8.0)) * np.minimum(1.0, tt * rng.uniform(30, 300))
+            for _ in range(int(rng.integers(1, 4))):
+                f0 = 55.0 * 2 ** ((register + rng.integers(0, 24)) / 12 + rng.normal(0, 0.003))
+                note = sum(rng.uniform(0.0, 1.0) ** 2 / h * np.sin(2 * np.pi * f0 * h * tt)
+                           for h in range(1, 9) if f0 * h < rate / 2)
+                out[start:start + m] += gain * env * note
+        t += rng.exponential(0.15)
+    out = out[:n]
+    return (0.8 * out / np.max(np.abs(out))).astype(np.float32)
