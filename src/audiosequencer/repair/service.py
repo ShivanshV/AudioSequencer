@@ -149,6 +149,12 @@ def repair(show_path: str | Path, show_id: int, new_mix_path: str | Path) -> Rep
                     lambda: _repair(Path(show_path), show_id, Path(new_mix_path)))
 
 
+def default_save_path(result: RepairResult) -> Path:
+    """Where Save proposes to write: ``<show name> - repaired.qxw`` in the New Mix's folder
+    (D-028), so the relative audio path works (D-020) and the original is never the target."""
+    return result.new_mix_path.parent / f"{result.show_path.stem} - repaired{result.show_path.suffix}"
+
+
 def save(result: RepairResult, output_path: str | Path) -> SaveResult:
     """Write the repaired show to ``output_path`` and the report beside it (D-034).
 
