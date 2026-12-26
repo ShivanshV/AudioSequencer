@@ -216,6 +216,20 @@ def test_everything_outside_the_timeline_and_the_added_audio_function_is_unchang
             '     <PluginParameters UniverseChannels="104"/>') in written
 
 
+def test_new_audio_function_goes_in_the_engine_when_the_virtual_console_references_functions(folder):
+    # QLC+ writes a slider's playback function as <Function>n</Function> in the Virtual Console.
+    vc = ('  <Slider Caption="S" ID="0">\n   <Playback>\n    <Function>1</Function>\n'
+          '   </Playback>\n  </Slider>\n')
+    text = show_path(folder).read_text(encoding="utf-8").replace(
+        " </VirtualConsole>", vc + " </VirtualConsole>")
+    show_path(folder).write_text(text, encoding="utf-8")
+    _, out = repair_and_save(folder)
+    written = out.read_text(encoding="utf-8")
+    assert written.index('<Function ID="6" Type="Audio"') < written.index("</Engine>")
+    assert written.endswith(text[text.index(" </Engine>"):])
+    assert load_show_file(out).show(MAIN_SHOW).audio_cues[0].function_id == 6
+
+
 def test_a_timeline_reference_that_does_not_resolve_is_refused_before_writing(folder):
     text = show_path(folder).read_text(encoding="utf-8").replace(
         '<ShowFunction ID="4" StartTime="500"', '<ShowFunction ID="9" StartTime="500"')

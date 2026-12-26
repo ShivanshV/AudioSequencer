@@ -148,8 +148,10 @@ def _line_of(text: str, tag: TextRange) -> TextRange:
 
 
 def _after_last_function(text: str) -> int:
-    """Insertion point for a new function: after the last ``</Function>`` (keeps ID order)."""
-    close = text.rfind("</Function>")
+    """Insertion point for a new function: after the last ``</Function>`` in ``<Engine>`` (keeps
+    ID order). The Virtual Console, after the Engine, also has ``</Function>`` references."""
+    engine_end = text.find("</Engine>")
+    close = text.rfind("</Function>", 0, len(text) if engine_end < 0 else engine_end)
     return close + len("</Function>")
 
 
