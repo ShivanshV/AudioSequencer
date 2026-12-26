@@ -254,6 +254,18 @@ def test_repair_result_reports_outcomes_music_map_gaps_and_coverage(folder):
     assert result.warnings == ()
 
 
+def test_only_the_part_of_the_file_the_audio_cue_plays_is_the_old_mix(folder):
+    # The Audio Cue plays only the first 40 s of the 60 s file: the rest was never heard in the
+    # Show, so it is not Old Mix music to find (D-029, as for stitched Audio Cues).
+    text = show_path(folder).read_text(encoding="utf-8").replace(
+        '<ShowFunction ID="2" StartTime="2000" Duration="60000"',
+        '<ShowFunction ID="2" StartTime="2000" Duration="40000"')
+    show_path(folder).write_text(text, encoding="utf-8")
+    result = repair.repair(show_path(folder), MAIN_SHOW, new_mix(folder))
+    assert all(s.old.end_ms <= 40000.0 + TOLERANCE_MS for s in result.music_map.segments)
+    assert abs(result.coverage_percent - 100 * 30 / 40) <= 1.0  # 0-20 s and 30-40 s of 40 s
+
+
 def test_low_match_warns_but_never_blocks_saving(folder):
     write_wav(new_mix(folder), music(50.0, RATE, seed=99))  # a different song
     result = repair.repair(show_path(folder), MAIN_SHOW, new_mix(folder))

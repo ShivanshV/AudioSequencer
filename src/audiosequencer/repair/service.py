@@ -243,10 +243,16 @@ def _old_mix(show: Show) -> LoadedAudio:
     """The Old Mix: the audio behind the Show's Audio Cues, stitched in timeline order (D-029).
 
     Each Audio Cue's audio sits at its offset from the first Audio Cue, cut to the Cue's length on
-    the timeline, with silence between Audio Cues. One Audio Cue is simply its file.
+    the timeline, with silence between Audio Cues. One Audio Cue is its file, cut the same way.
     """
     if len(show.audio_cues) == 1:
-        return load_audio(show.audio_cues[0].path)
+        cue = show.audio_cues[0]
+        audio = load_audio(cue.path)
+        if cue.duration_ms >= audio.length_ms:
+            return audio
+        frames = int(round(cue.duration_ms * audio.rate / 1000.0))
+        return LoadedAudio(samples=audio.samples[:frames], rate=audio.rate,
+                           length_ms=cue.duration_ms)
     origin = show.audio_cues[0].start_ms
     pieces = [(cue, load_audio(cue.path)) for cue in show.audio_cues]
     rate = pieces[0][1].rate
