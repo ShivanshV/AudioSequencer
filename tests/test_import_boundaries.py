@@ -40,3 +40,8 @@ def test_showformat_does_not_import_repair_or_gui():
 
 def test_repair_does_not_import_gui():
     assert violations("repair", ("audiosequencer.gui",)) == []
+
+
+def test_only_the_show_format_module_touches_xml():
+    xml = ("xml", "lxml", "defusedxml")
+    assert violations("repair", xml) == [] and violations("gui", xml) == []
