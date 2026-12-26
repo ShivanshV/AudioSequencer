@@ -22,3 +22,4 @@ where = ["src"]
 pythonpath = ["src", "tests"]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["slow: long acceptance tests over full-length audio (deselect with -m 'not slow')"]

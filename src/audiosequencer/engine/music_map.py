@@ -55,6 +55,7 @@ MIN_SLOPE_SPAN_MS = 4000.0
 SHORT_SPEED_MS = 4000.0         # shorter speed-changed segments are low confidence (Lesson 5)
 SPEED_CHANGED = 0.01
 DRIFT_WINDOW_MS, DRIFT_STEP_MS = 1000.0, 250.0
+SHORT_DRIFT_WINDOW_MS = 500.0   # tried when a 1 s window is weak: fast drift smears 1 s windows
 DRIFT_MS = 30.0                 # onset offset this far off the map: the music has drifted away
 MAX_TRIM_MS = 4000.0
 SILENT_LEVEL = 1e-4             # log-mel level of digital silence (e.g. stitched between songs)
@@ -246,14 +247,18 @@ def _gap_edge(piece: _Piece, fine: _Fine, is_end: bool, room_ms: float) -> float
 def _trim_drift(piece: _Piece, fine: _Fine, is_end: bool) -> float:
     """Pull an edge facing a gap back while its onsets drift off the map. Mel similarity stays
     high for a second or two into music that is merely played at another speed (sustained
-    notes); onset timing shows the drift within a few hundred ms."""
+    notes); onset timing shows the drift within a few hundred ms. Beyond 10% the drift within
+    a 1 s window smears its correlation, so a weak 1 s window is retried at 500 ms."""
     edge = piece.end if is_end else piece.start
     limit = min(MAX_TRIM_MS, (piece.end - piece.start) / 2)
     trimmed, step = 0.0, 0.0
     while step + DRIFT_STEP_MS <= limit:  # weak windows say nothing; trim past clear drift only
         e = edge - step if is_end else edge + step
-        start = e - DRIFT_WINDOW_MS if is_end else e
-        offset, peak = fine.window_offset(start, DRIFT_WINDOW_MS, piece.offset, piece.ratio)
+        for window in (DRIFT_WINDOW_MS, SHORT_DRIFT_WINDOW_MS):
+            start = e - window if is_end else e
+            offset, peak = fine.window_offset(start, window, piece.offset, piece.ratio)
+            if peak > GOOD_WINDOW_PEAK:
+                break
         step += DRIFT_STEP_MS
         if peak > GOOD_WINDOW_PEAK:
             if abs(offset - piece.offset) <= DRIFT_MS:
