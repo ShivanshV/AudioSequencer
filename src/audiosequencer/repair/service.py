@@ -12,8 +12,10 @@ from enum import Enum
 from pathlib import Path
 from typing import TypeVar
 
+import numpy as np
+
 from audiosequencer.engine import (
-    Cue, CueOutcome, Gap, MusicMap, Outcome, Span, build_music_map, load_audio, overlap_warnings,
+    Cue, CueOutcome, Gap, LoadedAudio, MusicMap, Outcome, Span, build_music_map, load_audio, overlap_warnings,
     place_cues)
 from audiosequencer.refusals import Refusal
 from audiosequencer.repair.report import render_report, report_name
@@ -26,10 +28,6 @@ LOW_MATCH_FRACTION = 0.25
 
 class ShowNotFound(Refusal):
     """The chosen Show is not in the show file (it changed since it was loaded)."""
-
-
-class SeveralAudioCues(Refusal):
-    """Stand-in until stitched Old Mixes are supported (#12)."""
 
 
 class RepairFailed(Refusal):
@@ -194,12 +192,25 @@ def _chosen_show(show_file: ShowFile, show_id: int) -> Show:
                            "show file again and pick the Show.") from None
 
 
-def _old_mix(show: Show):
-    """The Old Mix audio: the file behind the Show's Audio Cue. Stitching several is #12."""
-    if len(show.audio_cues) > 1:
-        raise SeveralAudioCues(f'The Show "{show.name}" plays several Audio Cues, which this '
-                               "version can't repair yet.")
-    return load_audio(show.audio_cues[0].path)
+def _old_mix(show: Show) -> LoadedAudio:
+    """The Old Mix: the audio behind the Show's Audio Cues, stitched in timeline order (D-029).
+
+    Each Audio Cue's audio sits at its offset from the first Audio Cue, cut to the Cue's length on
+    the timeline, with silence between Audio Cues. One Audio Cue is simply its file.
+    """
+    if len(show.audio_cues) == 1:
+        return load_audio(show.audio_cues[0].path)
+    origin = show.audio_cues[0].start_ms
+    pieces = [(cue, load_audio(cue.path)) for cue in show.audio_cues]
+    rate = pieces[0][1].rate
+    length_ms = show.audio_cues[-1].end_ms - origin
+    samples = np.zeros(int(round(length_ms * rate / 1000.0)), dtype=np.float32)
+    for cue, audio in pieces:
+        start = int(round((cue.start_ms - origin) * rate / 1000.0))
+        piece = audio.samples[:max(0, min(len(audio.samples), len(samples) - start,
+                                          int(round(cue.duration_ms * rate / 1000.0))))]
+        samples[start:start + len(piece)] = piece
+    return LoadedAudio(samples=samples, rate=rate, length_ms=length_ms)
 
 
 def _new_audio(new_mix_path: Path, start_ms: float, length_ms: float) -> NewAudio:
