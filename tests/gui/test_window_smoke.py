@@ -18,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "repair"))
 from test_repair_single_audio_cue import (  # noqa: E402,F401  (fixtures)
     folder, new_mix, old_music, show_path)
 
+from test_repair_flagged_and_save_safety import CROSSING, add_to_lights  # noqa: E402
+
 from audiosequencer.gui.app import MainWindow, reveal_command  # noqa: E402
 
 FIXTURES = Path(__file__).parent.parent / "showformat" / "fixtures"
@@ -132,6 +134,20 @@ def test_repair_saves_the_copy_beside_the_new_mix_and_offers_the_report_and_the_
     window._repair_button.click()  # a second Repair never overwrites the first copy
     wait_for_repair(window)
     assert (folder / "new mix" / "Show (repaired 2).qxw").is_file()
+    window.close()
+
+
+def test_a_repair_with_flagged_cues_shows_the_count_without_extra_instructions(folder):
+    add_to_lights(folder, CROSSING)
+    window = MainWindow(desktop=FakeDesktop())
+    window.choose_show_file(show_path(folder))
+    window.choose_new_mix(new_mix(folder))
+    window._repair_button.click()
+    wait_for_repair(window)
+
+    shown = window._result_view.text()
+    assert "1 Flagged" in shown
+    assert "unmute" not in shown.lower() and "Flagged Track" not in shown
     window.close()
 
 

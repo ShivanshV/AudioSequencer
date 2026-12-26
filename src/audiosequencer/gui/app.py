@@ -304,9 +304,6 @@ class MainWindow(QMainWindow):
         lines = [f"Saved {saved.path.name}", f"in {saved.path.parent}",
                  f"Report: {saved.report_path.name}", "",
                  f"{counts.moved} Moved, {counts.cut} Cut, {counts.flagged} Flagged."]
-        if counts.flagged:
-            lines.append("Flagged Cues are on the muted Flagged Track: move or delete the wrong "
-                         "ones, then unmute it.")
         others = [w.message for w in (*result.warnings, *saved.warnings)
                   if w.kind is not repair.WarningKind.LOW_MATCH]
         if others:
