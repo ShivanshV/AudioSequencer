@@ -288,10 +288,9 @@ def _repair(show_path: Path, show_id: int, new_mix_path: Path) -> RepairResult:
     show_file = load_show_file(show_path)
     show = _chosen_show(show_file, show_id)
     show.raise_if_refused()
-    old = _old_mix(show)
+    old, audio_spans = _old_mix(show)
     new = load_audio(new_mix_path)
     music_map = build_music_map(old, new)
-    audio_spans = [Span(a.start_ms, a.end_ms) for a in show.audio_cues]
     cues = show.cues
     outcomes = place_cues(cues, audio_spans, music_map)
     audio = _new_audio(new_mix_path, show.audio_cues[0].start_ms, new.length_ms)
@@ -319,31 +318,38 @@ def _chosen_show(show_file: ShowFile, show_id: int) -> Show:
                            "show file again and pick the Show.") from None
 
 
-def _old_mix(show: Show) -> LoadedAudio:
-    """The Old Mix: the audio behind the Show's Audio Cues, stitched in timeline order (D-029).
+def _old_mix(show: Show) -> tuple[LoadedAudio, list[Span]]:
+    """The Old Mix and the Show-time span each Audio Cue's music fills in it (D-029).
 
-    Each Audio Cue's audio sits at its offset from the first Audio Cue, cut to the Cue's length on
-    the timeline, with silence between Audio Cues. One Audio Cue is its file, cut the same way.
+    Each Audio Cue plays its file from the start for its length on the timeline, or until the
+    file ends if that is sooner: its span ends there, so Cues after the music are placed as
+    after the Old Mix (D-035) or between songs, never cut for music that was never there.
+    Several Audio Cues are stitched in timeline order, each at its offset from the first, with
+    silence between them. One Audio Cue is its file, cut the same way.
     """
-    if len(show.audio_cues) == 1:
-        cue = show.audio_cues[0]
+    pieces = []
+    for cue in show.audio_cues:
         audio = load_audio(cue.path)
+        played_ms = min(cue.duration_ms, audio.length_ms)
+        pieces.append((cue, audio, Span(cue.start_ms, cue.start_ms + played_ms)))
+    spans = [span for _, _, span in pieces]
+    if len(pieces) == 1:
+        cue, audio, _ = pieces[0]
         if cue.duration_ms >= audio.length_ms:
-            return audio
+            return audio, spans
         frames = int(round(cue.duration_ms * audio.rate / 1000.0))
         return LoadedAudio(samples=audio.samples[:frames], rate=audio.rate,
-                           length_ms=cue.duration_ms)
-    origin = show.audio_cues[0].start_ms
-    pieces = [(cue, load_audio(cue.path)) for cue in show.audio_cues]
+                           length_ms=cue.duration_ms), spans
+    origin = spans[0].start_ms
     rate = pieces[0][1].rate
-    length_ms = show.audio_cues[-1].end_ms - origin
+    length_ms = spans[-1].end_ms - origin
     samples = np.zeros(int(round(length_ms * rate / 1000.0)), dtype=np.float32)
-    for cue, audio in pieces:
+    for cue, audio, span in pieces:
         start = int(round((cue.start_ms - origin) * rate / 1000.0))
         piece = audio.samples[:max(0, min(len(audio.samples), len(samples) - start,
                                           int(round(cue.duration_ms * rate / 1000.0))))]
         samples[start:start + len(piece)] = piece
-    return LoadedAudio(samples=samples, rate=rate, length_ms=length_ms)
+    return LoadedAudio(samples=samples, rate=rate, length_ms=length_ms), spans
 
 
 def _new_audio(new_mix_path: Path, start_ms: float, length_ms: float) -> NewAudio:
