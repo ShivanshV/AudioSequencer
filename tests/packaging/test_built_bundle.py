@@ -124,3 +124,12 @@ def test_built_app_opens_its_window_and_stays_open(bundle):
     finally:
         proc.kill()
         proc.wait()
+
+
+def test_files_no_window_here_needs_are_left_out(bundle):
+    """Software OpenGL (the window is drawn without OpenGL), Qt's own translations (the app is
+    in English only) and scipy (the engine resamples with numpy) would put Windows over 150 MB."""
+    shipped = sorted(str(p.relative_to(bundle)) for p in bundle.rglob("*")
+                     if p.name == "opengl32sw.dll" or p.suffix == ".qm"
+                     or p.name in ("scipy", "scipy.libs"))
+    assert shipped == []
