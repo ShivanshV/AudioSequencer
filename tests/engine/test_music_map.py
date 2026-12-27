@@ -158,3 +158,12 @@ def test_real_trim_632_to_553_is_one_segment_offset_46_81_s(samples_dir):
     assert seg.old.start_ms == pytest.approx(46_810, abs=TOLERANCE_MS)
     assert seg.new.start_ms == 0.0 and seg.new.end_ms == pytest.approx(new.length_ms, abs=1e-6)
     assert seg.speed_ratio == pytest.approx(1.0, abs=0.005) and seg.confidence >= 0.6
+
+
+def test_a_very_short_new_mix_is_mapped_without_failing():
+    # Half a second is shorter than the onset detrend window; it must still map, not crash.
+    old = music(20.0, RATE, seed=7)
+    music_map = build_music_map(audio(old), audio(old[:RATE // 2]))
+    reach = max(s.end_ms for s in [*(m.new for m in music_map.segments),
+                                   *(g.new for g in music_map.gaps)])
+    assert reach == pytest.approx(500.0, abs=1e-6)
