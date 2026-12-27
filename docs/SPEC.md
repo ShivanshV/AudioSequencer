@@ -58,10 +58,10 @@ On the real FFNight re-edit, the spike's repair was judged "spot on". Finishing 
 36. As a designer, I want Moved Cues that end up overlapping left as placed and listed as warnings, so that I can fix them knowingly (D-039).
 
 ### Reviewing and saving
-37. As a designer, I want a summary after the Repair (counts of Moved, Cut and Flagged; Flagged and Cut Cues with times and reasons; Gaps) before I save, so that I can judge the result (D-034).
-38. As a designer, I want the save location to default to the New Mix's folder, so that the relative audio path works (D-028, D-020).
-39. As a designer, I want to name the output in a normal Save dialog, which handles name collisions, so that it behaves like every other app (D-028).
-40. As a designer, I want a warning if I save somewhere other than next to the New Mix, so that I know the audio link may break (D-020).
+37. As a designer, I want Repair to save the repaired copy straight away, so that I can open the file and judge the result myself, and read the report only to see where the program may have gone wrong (D-055).
+38. As a designer, I want the repaired copy saved in the New Mix's folder, so that the relative audio path works (D-055, D-020).
+39. As a designer, I want the copy named `<show file> (repaired).qxw`, numbered `(repaired 2)`, `(repaired 3)` and so on if the name is taken, never overwriting anything, so that I can rename it myself later, e.g. with Save As in QLC+ (D-055).
+40. As a designer, I want a short result after the Repair (counts of Moved, Cut and Flagged, any warnings) with buttons to open the report and to show the file in Finder or Explorer, so that I can get to both quickly (D-055).
 41. As a designer, I want saving over my original show or either audio file refused, so that my originals can never be lost (D-032).
 42. As a designer, I want the repaired show to reference the New Mix by a relative path, so that I can move the whole folder to the show laptop (D-020).
 43. As a designer, I want the repaired show to have one Audio Cue for the New Mix, starting where the first old Audio Cue started, so that the timeline plays the new music from the same place (D-029, D-030).
@@ -105,10 +105,10 @@ The product has four modules, with dependencies pointing inward only: GUI → Re
 3. **Repair** (the application service; the one seam the GUI calls).
    - **Load:** show file → list of Shows and any refusals.
    - **Repair:** show file, chosen Show and New Mix → a **Repair Result**: per-Cue outcomes, Music Map, Gaps, coverage %, warnings (low match, overlaps, prior Flagged Track), and the repaired show text, ready to save.
-   - **Save:** Repair Result and output path → writes the repaired .qxw and `<name> - report.html`. It refuses the original show or audio as the target (D-032), writes the relative New Mix path (D-020), and returns a "not next to the New Mix" warning.
+   - **Save:** Repair Result → writes `<show file> (repaired).qxw` and `<show file> (repaired) - report.html` in the New Mix's folder, numbered `(repaired 2)`, `(repaired 3)`… if taken, claimed with exclusive create so nothing is ever overwritten (D-055). It refuses the original show or audio as the target (D-032) and writes the relative New Mix path (D-020).
    - It also stitches multiple Audio Cues into the Old Mix with silence between them (D-029), and owns the HTML report rendering (D-040).
 4. **GUI** (thin, PySide6, run from source for the MVP; ADR 0002, D-041).
-   - Drop zones for the show and the New Mix, a Show picker, a Repair button with progress, a summary view (D-034), and a native Save dialog defaulting to the New Mix's folder (D-028).
+   - Drop zones for the show and the New Mix, a Show picker, a Repair button with progress, saving straight after Repair to `<show file> (repaired).qxw` in the New Mix's folder, then a short result view with Open report and Show in Finder/Explorer (D-055). Text and colours follow the system light or dark appearance.
    - Matching runs off the UI thread. The GUI contains no timing or format logic.
 
 ### Contracts

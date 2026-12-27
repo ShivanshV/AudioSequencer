@@ -1,0 +1,177 @@
+"""The window, headless: it builds, follows the system light or dark palette, and Repair saves
+the repaired copy straight away (D-055). The look itself is still checked by hand (SPEC "Testing")."""
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6.QtWidgets")
+
+from PySide6.QtGui import QColor, QPalette  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QTextEdit, QWidget  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "repair"))
+from test_repair_single_audio_cue import (  # noqa: E402,F401  (fixtures)
+    folder, new_mix, old_music, show_path)
+
+from test_repair_flagged_and_save_safety import CROSSING, add_to_lights  # noqa: E402
+
+from audiosequencer.gui.app import MainWindow, reveal_command  # noqa: E402
+
+FIXTURES = Path(__file__).parent.parent / "showformat" / "fixtures"
+
+
+def app() -> QApplication:
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def _qt_app():
+    app()
+
+
+class FakeDesktop:
+    """Stands in for the platform: records what would have been opened or revealed."""
+
+    def __init__(self):
+        self.opened, self.revealed = [], []
+
+    def open_file(self, path: Path) -> None:
+        self.opened.append(path)
+
+    def reveal(self, path: Path) -> None:
+        self.revealed.append(path)
+
+
+def palette(dark: bool) -> QPalette:
+    window, text = (QColor("#1e1e1e"), QColor("#f0f0f0")) if dark else \
+        (QColor("#f0f0f0"), QColor("#101010"))
+    p = QPalette()
+    for role in (QPalette.ColorRole.Window, QPalette.ColorRole.Base, QPalette.ColorRole.Button):
+        p.setColor(role, window)
+    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text,
+                 QPalette.ColorRole.ButtonText):
+        p.setColor(role, text)
+    return p
+
+
+def wait_for_repair(window: MainWindow, seconds: float = 120.0) -> None:
+    deadline = time.monotonic() + seconds
+    while window._busy():
+        assert time.monotonic() < deadline, "Repair did not finish"
+        app().processEvents()
+        time.sleep(0.01)
+    app().processEvents()
+
+
+def test_main_window_builds_and_closes():
+    window = MainWindow()
+    window.show()
+    app().processEvents()
+    assert window.close()
+
+
+def assert_follows_palette(window: MainWindow, expected: QPalette) -> None:
+    """No colour is set by hand anywhere but the yellow low-match banner: no style sheet, no
+    coloured rich text (the old summary's ``color: #222`` was unreadable on a dark base)."""
+    assert window.styleSheet() == "" and app().styleSheet() == ""
+    for w in window.findChildren(QWidget):
+        if w is window._banner:
+            continue
+        assert "color" not in w.styleSheet() and "background" not in w.styleSheet(), w
+        if isinstance(w, QTextEdit):
+            assert "color" not in w.toHtml().lower(), w
+        if isinstance(w, QLabel):
+            assert "color" not in w.text().lower(), w.text()
+            assert w.palette().color(w.foregroundRole()) == \
+                expected.color(QPalette.ColorRole.WindowText)
+
+
+@pytest.fixture(params=[False, True], ids=["light", "dark"])
+def system_palette(request):
+    original = app().palette()
+    app().setPalette(palette(request.param))
+    yield palette(request.param)
+    app().setPalette(original)
+
+
+def test_text_and_backgrounds_follow_the_system_palette(system_palette):
+    window = MainWindow()
+    window.show()
+    app().processEvents()
+    assert_follows_palette(window, system_palette)
+    window.close()
+
+
+def test_repair_saves_the_copy_beside_the_new_mix_and_offers_the_report_and_the_folder(
+        folder, monkeypatch, system_palette):
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        lambda *a, **k: pytest.fail("Repair must not ask where to save"))
+    desktop = FakeDesktop()
+    window = MainWindow(desktop=desktop)
+    window.choose_show_file(show_path(folder))
+    window.choose_new_mix(new_mix(folder))
+    assert not window._open_report_button.isVisible() or not window._open_report_button.isEnabled()
+    window._repair_button.click()
+    wait_for_repair(window)
+
+    saved = folder / "new mix" / "Show (repaired).qxw"
+    report = folder / "new mix" / "Show (repaired) - report.html"
+    assert saved.is_file() and report.is_file()
+    shown = window._result_view.text()
+    assert saved.name in shown
+    assert "3 Moved, 1 Cut, 0 Flagged" in shown  # EXPECTED_LIGHTS: the Chaser at 27 s is cut
+    assert window._open_report_button.isEnabled() and window._reveal_button.isEnabled()
+    window._open_report_button.click()
+    window._reveal_button.click()
+    assert desktop.opened == [report] and desktop.revealed == [saved]
+    assert_follows_palette(window, system_palette)
+
+    window._repair_button.click()  # a second Repair never overwrites the first copy
+    wait_for_repair(window)
+    assert (folder / "new mix" / "Show (repaired 2).qxw").is_file()
+    window.close()
+
+
+def test_a_repair_with_flagged_cues_shows_the_count_without_extra_instructions(folder):
+    add_to_lights(folder, CROSSING)
+    window = MainWindow(desktop=FakeDesktop())
+    window.choose_show_file(show_path(folder))
+    window.choose_new_mix(new_mix(folder))
+    window._repair_button.click()
+    wait_for_repair(window)
+
+    shown = window._result_view.text()
+    assert "1 Flagged" in shown
+    assert "unmute" not in shown.lower() and "Flagged Track" not in shown
+    window.close()
+
+
+def test_choosing_another_show_drops_the_result(tmp_path):
+    shutil.copy(FIXTURES / "two_shows.qxw", tmp_path / "two_shows.qxw")
+    for rel in ("Song A.wav", "music/Finale.mp3", "mix.wav"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes(b"")
+    window = MainWindow(desktop=FakeDesktop())
+    window.choose_show_file(tmp_path / "two_shows.qxw")
+    window.choose_new_mix(tmp_path / "mix.wav")
+    window._saved = object()  # stands in for a finished, saved Repair of the first Show
+    window._update_controls()
+    assert window._open_report_button.isEnabled()
+    window._picker.setCurrentIndex(1)
+    app().processEvents()
+    assert window._saved is None
+    assert not window._open_report_button.isEnabled()
+    window.close()
+
+
+@pytest.mark.parametrize("platform, expected", [
+    ("darwin", ["open", "-R", "/a b/Show (repaired).qxw"]),
+    ("win32", ["explorer", "/select,/a b/Show (repaired).qxw"]),
+    ("linux", None)])
+def test_reveal_selects_the_file_in_finder_or_explorer(platform, expected):
+    assert reveal_command(Path("/a b/Show (repaired).qxw"), platform) == expected
