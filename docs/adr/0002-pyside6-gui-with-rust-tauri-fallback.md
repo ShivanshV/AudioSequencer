@@ -12,3 +12,7 @@ The app is a small desktop GUI for macOS and Windows. Other lighting designers w
 
 - Keep heavy native dependencies out of the engine (for example, avoid librosa/numba) to keep packaging and signing tractable.
 - PySide6 is LGPLv3: ship Qt dynamically linked (no single-file bundles) with its licence text.
+
+## Update (2026-12-27, D-056)
+
+Builds are unsigned: no Apple Developer ID, notarisation or Windows certificate. GitHub Actions builds the macOS app and Windows program with PyInstaller (one folder, keeping Qt dynamically linked) for a GitHub Release, and users get past the OS warning once. The spike's clean-machine, 150 MB and no-Python limits still apply, and Rust plus Tauri remains the fallback if they can't be met. Signing is no longer part of the risk. The PySide6 choice stands.

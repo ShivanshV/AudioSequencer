@@ -117,11 +117,11 @@ The product has four modules, with dependencies pointing inward only: GUI → Re
 - The low-match threshold is fixed at 25% of the Old Mix found (D-044), not a user setting.
 - Errors that reach the user are typed refusals with a plain-language message. No exception text reaches the GUI.
 
-### Milestones (D-042)
+### Milestones (D-042, D-056)
 - **M1 Engine:** Music Map builder and Cue placer, format-free, passing the spike 1 synthetic cases and both real pairs.
 - **M2 .qxw read and write plus Repair service:** D-012 and D-022 to D-039. FFNight repaired end to end and opened cleanly in QLC+ 5.3.1.
 - **M3 GUI from source.**
-- **M4 Packaging spike** (signed and notarised macOS build, Windows installer, clean machines, under 150 MB, no Python needed), then signed installers. If it fails, fall back to a Rust engine with Tauri (D-041).
+- **M4 Unsigned builds on GitHub Releases** (D-056): GitHub Actions builds an arm64 macOS app (ad-hoc signed, in a `.dmg`) and a one-folder Windows program (in a `.zip`) with PyInstaller and attaches them to a Release. On a clean Apple Silicon Mac and a clean Windows machine (Smart App Control off) they open after the one-time OS override, without macOS calling the app "damaged", install nothing else, need no Python, and repair a show. Each is under 150 MB. If that fails, fall back to a Rust engine with Tauri (D-041). No signing or notarisation.
 
 ## Testing Decisions
 
@@ -143,7 +143,7 @@ The product has four modules, with dependencies pointing inward only: GUI → Re
    - Multi-Show files, stitched Audio Cues, a prior Flagged Track, locked Cues, and the relative path.
    - Small hand-written .qxw fixtures cover the edge cases.
    - **Manual acceptance:** the repaired file opens in QLC+ 5.3.1 with no error and every item is present after Save As (spike 2's check). ADR 0001 requires a fixture per supported QLC+ version.
-- **Not unit-tested:** the GUI (thin; checked by hand in M3) and packaging (M4 spike).
+- **Not unit-tested:** the GUI (thin; checked by hand in M3) and the Release builds (checked by hand on clean machines in M4).
 - **Prior art:** there is no production test suite yet. The spike 1 harness (`spikes/01-matching/run.py`, synthetic cases and results.json) and spike 2's `check.py` are the reference for *what* to check, not code to copy.
 - User audio and show files in `samples/` stay out of git (D-006). Tests that need them skip when they are absent, and synthetic tests generate their own audio.
 
@@ -158,7 +158,7 @@ The product has four modules, with dependencies pointing inward only: GUI → Re
 - An in-app timeline editor, audio playback or Cue-by-Cue review UI. Review happens in QLC+ on the Flagged Track.
 - Re-saving through QLC+, or general XML re-serialisation (D-012).
 - Linux as a supported target (best effort only; D-031).
-- Signed installers and distribution before the M4 packaging spike passes (D-041).
+- Signed or notarised builds, and an Apple Developer ID or Windows signing certificate (D-056). Builds are unsigned.
 - A command-line interface for end users.
 
 ## Further Notes
@@ -170,7 +170,8 @@ The product has four modules, with dependencies pointing inward only: GUI → Re
   - Spike thresholds were tuned on the same synthetic cases. Only the two real pairs were held out, and only one has a known answer, so more real pairs are needed.
   - Re-encodes, DAW effects and loudness changes are untested.
   - The match for speed changes without pitch kept is marginal (0.48% against the 0.5% limit).
-  - Packaging PySide6 and numpy within 150 MB and signed is unproven (M4).
+  - Packaging PySide6, numpy and scipy within 150 MB as an app that runs on a clean machine is unproven (M4).
+  - Builds are unsigned, so every user must get past an OS warning once, and some may not trust the download. Windows Smart App Control blocks them outright, and Intel Macs get no build; those users install from source.
   - The writer depends on QLC+ keeping its timeline XML layout (ADR 0001).
 - **Test seams (approved):** two seams, **Engine** and **Repair**. One seam (Repair only) would be the ideal. The Engine seam is kept because the engine must be format-free (CLAUDE.md) and M1 ships it alone. It also lets the spike 1 criteria be checked directly on Music Maps.
 - **Issue tracker:** `docs/SPEC.md` is the source of truth; it is also filed as a GitHub issue labelled `ready-for-agent`.
