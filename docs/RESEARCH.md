@@ -293,3 +293,12 @@ Run at the user's request, 2026-12-23. **No answer key exists.**
 - These are only 6 wrong pairs, all unrelated songs.
 - The likeliest real mistake, picking the wrong *revision* of the same mix, scores high. That is correct, because it is a re-edit, and only the user can catch it. The summary should show the New Mix's file name.
 - The engine loaded the 632 s MP3 as 600.0 s long. A decode-length quirk to check in M1 (MP3 length from soundfile against the true length).
+
+### Packaging (M4, #19 and #20, 2026-12-27)
+
+Built locally on an Apple Silicon Mac from a fresh environment with `packaging/requirements-build.txt` (`python packaging/build.py`).
+- **macOS:** the one-folder `.app` is 121.6 MiB unpacked and the `.dmg` is 52.2 MiB, so it is under the 150 MB limit. It is ad-hoc signed, and the signature checks out from a read-only mount of the `.dmg`. Only system libraries are linked. The bundled program repaired the test show with no Python environment (`--repair` hook in `packaging/launcher.py`), and the window opened and stayed open.
+- **PySide6 sets the minimum macOS.** The arm64 bindings in PySide6 6.12.x need macOS 26, even though the wheel is tagged for macOS 14. 6.11.x needs macOS 15, and 6.9.3 is the last release that runs on macOS 12. The builds pin `PySide6-Essentials==6.11.3` (D-057). Running from source is unaffected.
+- **Left out of the build:** QtPdf, QtQml, QtQuick, QtVirtualKeyboard, QtNetwork, QtOpenGL and their plugins. QtDBus and QtSvg stay because other Qt parts link to them. `unittest` and `pydoc` stay because numpy and scipy import them at start-up.
+- **Tests:** `tests/packaging/` checks against a real build: size, Qt shipped as separate libraries (LGPL, ADR 0002), no unused Qt parts, no library needing macOS newer than 15, a repair that lands the Cues where expected, and that the window opens.
+- **Not yet verified:** the Windows build (it first runs in CI on the draft PR), the workflow's first run, and the by-hand checks on clean machines (#21). Whether to ship PyInstaller builds or fall back to Tauri is decided in #22.
