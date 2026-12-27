@@ -1,0 +1,7 @@
+# Pins for the Release builds only (D-056). PySide6 6.12 arm64 bindings need macOS 26 despite
+# their wheel tag; 6.11 needs macOS 15, which matches the README's first-open steps.
+PySide6-Essentials==6.11.3  # QtCore, QtGui, QtWidgets only; no Addons (WebEngine etc.)
+pyinstaller==6.22.3
+numpy
+scipy
+soundfile>=0.12
