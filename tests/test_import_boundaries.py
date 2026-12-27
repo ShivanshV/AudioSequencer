@@ -34,6 +34,12 @@ def test_engine_imports_no_format_repair_gui_or_xml():
     assert violations("engine", FORBIDDEN_FOR_ENGINE) == []
 
 
+def test_the_app_does_not_need_scipy():
+    """scipy's Windows build alone would put the app over 150 MB; the engine resamples with
+    numpy. Tests may still use scipy as the reference."""
+    assert violations("", ("scipy",)) == []
+
+
 def test_showformat_does_not_import_repair_or_gui():
     assert violations("showformat", ("audiosequencer.repair", "audiosequencer.gui")) == []
 

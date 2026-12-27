@@ -21,6 +21,25 @@ def test_supported_formats_load_to_mono_with_exact_length(tmp_path, suffix, rate
     assert np.abs(audio.samples).max() > 0.1
 
 
+@pytest.mark.parametrize("rate", [44100, 48000, 96000, 8000])
+def test_resampling_matches_scipys_resample_poly(tmp_path, rate):
+    """The engine resamples in numpy (no scipy in the app); scipy is the reference here."""
+    from math import gcd
+
+    import soundfile as sf
+    from scipy.signal import resample_poly
+
+    path = write_audio(tmp_path / "mix.wav", frames=round(1.3 * rate), rate=rate, channels=1)
+    data, _ = sf.read(str(path), dtype="float32")
+    g = gcd(ANALYSIS_RATE, rate)
+    expected = resample_poly(data, ANALYSIS_RATE // g, rate // g)
+
+    samples = load_audio(path).samples
+
+    assert samples.shape == expected.shape
+    assert np.max(np.abs(samples - expected)) < 1e-5
+
+
 def test_extension_case_does_not_matter(tmp_path):
     path = write_audio(tmp_path / "MIX.WAV", frames=44100)
     assert abs(load_audio(path).length_ms - 1000) < 1.0

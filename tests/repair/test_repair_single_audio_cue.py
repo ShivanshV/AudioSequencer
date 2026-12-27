@@ -266,6 +266,23 @@ def test_only_the_part_of_the_file_the_audio_cue_plays_is_the_old_mix(folder):
     assert abs(result.coverage_percent - 100 * 30 / 40) <= 1.0  # 0-20 s and 30-40 s of 40 s
 
 
+def test_a_cue_after_the_file_ends_but_inside_a_longer_audio_cue_follows_the_new_end(folder):
+    # The Audio Cue is 70 s on the timeline but its file plays only 60 s, so the Old Mix ends
+    # at 60 s. A Cue at Show 66 s (4 s after the music ends) keeps that offset from the New
+    # Mix end, 50 s, so it lands at 2 + 50 + 4 = 56 s, Moved since the old ending survives (D-035).
+    text = show_path(folder).read_text(encoding="utf-8").replace(
+        '<ShowFunction ID="2" StartTime="2000" Duration="60000"',
+        '<ShowFunction ID="2" StartTime="2000" Duration="70000"').replace(
+        '<ShowFunction ID="4" StartTime="500" Duration="1000" Color="#646464"/>',
+        '<ShowFunction ID="4" StartTime="500" Duration="1000" Color="#646464"/>\n'
+        '    <ShowFunction ID="3" StartTime="66000" Duration="1000" Color="#646464"/>')
+    show_path(folder).write_text(text, encoding="utf-8")
+    result = repair.repair(show_path(folder), MAIN_SHOW, new_mix(folder))
+    tail = next(c for c in result.cues if c.cue_id == "3:4").outcome
+    assert tail.outcome is Outcome.MOVED, tail
+    assert abs(tail.start_ms - 56000.0) <= TOLERANCE_MS
+
+
 def test_low_match_warns_but_never_blocks_saving(folder):
     write_wav(new_mix(folder), music(50.0, RATE, seed=99))  # a different song
     result = repair.repair(show_path(folder), MAIN_SHOW, new_mix(folder))

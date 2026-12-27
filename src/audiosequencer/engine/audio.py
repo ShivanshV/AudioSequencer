@@ -7,8 +7,8 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from scipy.signal import resample_poly
 
+from audiosequencer.engine.resample import resample_poly
 from audiosequencer.refusals import AudioUnreadable, UnsupportedAudioFormat
 
 ANALYSIS_RATE = 22050

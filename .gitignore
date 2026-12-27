@@ -9,3 +9,7 @@ __pycache__/
 *.egg-info/
 # personal teaching workspace (/teach)
 learning/
+# local builds and dev environments
+.venv/
+build/
+dist/

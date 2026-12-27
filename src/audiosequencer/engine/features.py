@@ -71,5 +71,6 @@ def onset_envelope(mel: np.ndarray, detrend_frames: int = 64) -> np.ndarray:
     flux = np.zeros(len(mel), dtype=np.float32)
     if len(mel) > 1:
         flux[1:] = np.maximum(0.0, np.diff(mel, axis=0)).sum(axis=1)
-    trend = np.convolve(flux, np.ones(detrend_frames) / detrend_frames, mode="same")
+    width = max(1, min(detrend_frames, len(flux)))  # "same" returns the longer input's length
+    trend = np.convolve(flux, np.ones(width) / width, mode="same")
     return (flux - trend).astype(np.float32)

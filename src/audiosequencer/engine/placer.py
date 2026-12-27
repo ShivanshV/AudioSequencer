@@ -41,14 +41,17 @@ def place_cues(cues: Sequence[Cue], audio_cue_spans: Sequence[Span],
 def overlap_warnings(cues: Sequence[Cue], outcomes: Sequence[CueOutcome]) -> tuple[OverlapWarning, ...]:
     """Pairs of Moved Cues that overlap as placed but did not overlap before (D-039).
 
-    ``outcomes`` are ``place_cues(cues, ...)``'s, in the same order as ``cues``.
+    A Cue is placed at its new time and again at each extra occurrence (D-036); any of those
+    overlapping the other Cue's placements counts. ``outcomes`` are ``place_cues(cues, ...)``'s,
+    in the same order as ``cues``.
     """
-    moved = [(Span(c.start_ms, c.start_ms + c.duration_ms), Span(o.start_ms, o.start_ms + o.duration_ms), c.id)
+    moved = [(Span(c.start_ms, c.start_ms + c.duration_ms),
+              (Span(o.start_ms, o.start_ms + o.duration_ms), *o.extra_occurrences), c.id)
              for c, o in zip(cues, outcomes) if o.outcome is Outcome.MOVED]
     return tuple(OverlapWarning((a_id, b_id))
                  for i, (a_old, a_new, a_id) in enumerate(moved)
                  for b_old, b_new, b_id in moved[i + 1:]
-                 if _overlap(a_new, b_new) and not _overlap(a_old, b_old))
+                 if not _overlap(a_old, b_old) and any(_overlap(a, b) for a in a_new for b in b_new))
 
 
 def _overlap(a: Span, b: Span) -> bool:

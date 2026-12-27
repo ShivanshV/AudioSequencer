@@ -2,7 +2,7 @@
 import pytest
 
 from audiosequencer.engine import (
-    AmbiguousRegion, Cue, EditPoint, Gap, MatchedSegment, MusicMap, Outcome, OverlapWarning, Span, overlap_warnings,
+    AmbiguousRegion, Cue, CueOutcome, EditPoint, Gap, MatchedSegment, MusicMap, Outcome, OverlapWarning, Span, overlap_warnings,
     place_cues)
 
 
@@ -248,3 +248,13 @@ def test_cue_partly_on_an_ambiguous_repeat_is_flagged():
 
 def test_cue_clear_of_an_ambiguous_repeat_is_moved():
     assert place_one(Cue("clear", 100_000.0, 5_000.0), mmap=DELETED_REPEAT).outcome is Outcome.MOVED
+
+
+def test_a_moved_cues_extra_occurrence_that_lands_on_another_cue_is_warned_about():
+    # "chorus" is written again at its music's second occurrence, Show 100-105 s (D-036),
+    # on top of "solo", which stays at 101-103 s: they did not overlap before.
+    cues = [Cue("chorus", 60_000.0, 5_000.0), Cue("solo", 101_000.0, 2_000.0)]
+    outcomes = [CueOutcome("chorus", Outcome.MOVED, 60_000.0, 5_000.0,
+                           extra_occurrences=(Span(100_000.0, 105_000.0),)),
+                CueOutcome("solo", Outcome.MOVED, 101_000.0, 2_000.0)]
+    assert overlap_warnings(cues, outcomes) == (OverlapWarning(("chorus", "solo")),)

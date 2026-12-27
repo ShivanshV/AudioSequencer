@@ -96,7 +96,7 @@ The product has four modules, with dependencies pointing inward only: GUI → Re
      - Check repeat ambiguity at fine resolution at every segment edge.
      - Mark short (< 4 s) speed-changed segments as low confidence.
    - **Cue placer:** format-free Cues (id, start, duration, in Show time), the Audio Cue spans and the Music Map in, one outcome per Cue out. Each outcome is Moved, Cut or Flagged, with a new start and duration, a reason, and any extra occurrences (D-036). The placer applies D-018, D-027, D-035, D-036, D-039 and D-043.
-   - No librosa or numba (ADR 0002 consequence); numpy/scipy only.
+   - No librosa or numba (ADR 0002 consequence); numpy only in the app, scipy only in tests (D-058).
 2. **Show format (QLC+ .qxw)**.
    - **Reader:** lists the Shows in a file, extracts each Show's Cues and Audio Cues (with resolved audio paths), and detects refusal conditions: no Audio Cue, overlapping Audio Cues, missing audio, beat-timed Show, and an existing Flagged Track.
    - **Writer:** text-level edits only, to the chosen Show's Track and ShowFunction elements plus one added Audio function. Every other byte passes through unchanged, and nothing is re-serialised through an XML library or QLC+ (D-012, ADR 0001).
@@ -170,7 +170,7 @@ The product has four modules, with dependencies pointing inward only: GUI → Re
   - Spike thresholds were tuned on the same synthetic cases. Only the two real pairs were held out, and only one has a known answer, so more real pairs are needed.
   - Re-encodes, DAW effects and loudness changes are untested.
   - The match for speed changes without pitch kept is marginal (0.48% against the 0.5% limit).
-  - Packaging PySide6, numpy and scipy within 150 MB as an app that runs on a clean machine is unproven (M4).
+  - Packaging PySide6 and numpy within 150 MB as an app that runs on a clean machine is unproven (M4).
   - Builds are unsigned, so every user must get past an OS warning once, and some may not trust the download. Windows Smart App Control blocks them outright, and Intel Macs get no build; those users install from source.
   - The writer depends on QLC+ keeping its timeline XML layout (ADR 0001).
 - **Test seams (approved):** two seams, **Engine** and **Repair**. One seam (Repair only) would be the ideal. The Engine seam is kept because the engine must be format-free (CLAUDE.md) and M1 ships it alone. It also lets the spike 1 criteria be checked directly on Music Maps.

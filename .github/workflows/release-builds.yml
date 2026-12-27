@@ -1,0 +1,66 @@
+# Unsigned Release builds (M4, D-056): a macOS arm64 .dmg and a Windows .zip, made with
+# PyInstaller (one folder, ADR 0002) by packaging/build.py and checked by tests/packaging.
+# Pull requests: build, test, upload as workflow artifacts. A v* tag also attaches both to a
+# draft GitHub Release, published by hand after the clean-machine checks.
+name: Release builds
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15        # arm64; the app needs macOS 15+
+            archive: "*-macos-arm64.dmg"
+          - os: windows-latest
+            archive: "*-windows-x64.zip"
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build dependencies
+        run: python -m pip install -r packaging/requirements-build.txt pytest
+      - name: Build
+        shell: bash  # also on Windows, so the version is read as a shell variable, not pasted in
+        run: python packaging/build.py --version "$VERSION"
+      - name: Check the build (size, contents, repairs a show, opens its window)
+        run: python -m pytest tests/packaging -rs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AudioSequencer-${{ env.VERSION }}-${{ matrix.os }}
+          path: dist/${{ matrix.archive }}
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - name: Attach to a draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --draft --verify-tag --title "AudioSequencer $TAG" --generate-notes
+          gh release upload "$TAG" downloads/* --clobber
