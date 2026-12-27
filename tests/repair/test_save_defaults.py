@@ -78,3 +78,14 @@ def test_an_unwritable_folder_is_a_plain_refusal(folder):
     with pytest.raises(Refusal) as refused:
         repair.save_repaired(result)
     assert "could not be saved" in refused.value.message
+
+
+def test_a_report_name_too_long_for_the_folder_leaves_no_repaired_show_behind(folder):
+    # "<stem> (repaired).qxw" fits in 255 bytes but "<stem> (repaired) - report.html" does not.
+    long_show = folder / "show" / f"{'S' * 235}.qxw"
+    shutil.copy(show_path(folder), long_show)
+    result = repair.repair(long_show, MAIN_SHOW, new_mix(folder))
+    with pytest.raises(Refusal) as refused:
+        repair.save_repaired(result)
+    assert "could not be saved" in refused.value.message
+    assert sorted(p.name for p in (folder / "new mix").iterdir()) == [new_mix(folder).name]

@@ -187,12 +187,22 @@ def save_repaired(result: RepairResult) -> SaveResult:
             output_path = folder / f"{name}{result.show_path.suffix}"
             report_path = folder / report_name(name)
             try:
-                if _claim(output_path):
-                    if _claim(report_path):
-                        return _write(result, output_path, report_path)
-                    output_path.unlink()
+                if not _claim(output_path):
+                    continue
             except OSError:
                 raise _cannot_save(folder) from None
+            try:
+                claimed = _claim(report_path)
+            except OSError:
+                claimed = None
+            if claimed:
+                return _write(result, output_path, report_path)
+            try:  # the report name is taken, or cannot be made: give the show name back
+                output_path.unlink(missing_ok=True)
+            except OSError:
+                raise _cannot_save(folder) from None
+            if claimed is None:
+                raise _cannot_save(folder)
         raise _cannot_save(folder)
     return _plainly("saving the repaired show", SaveFailed, run)
 
