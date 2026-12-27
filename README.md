@@ -2,15 +2,36 @@
 
 Repairs a QLC+ Show's cue timeline after its music is re-edited. See `docs/SPEC.md`.
 
-## Run the app (from source, macOS and Windows)
+## Download (macOS and Windows)
 
-Once, from the repo root, with Python 3.11 or newer: `pip install -e .` (installs PySide6, numpy,
-scipy and soundfile). Then launch with:
+Ready-made builds will be on the [Releases page](https://github.com/ShivanshV/AudioSequencer/releases)
+(milestone M4, not available yet). They are free and unsigned, so your computer warns you the
+first time (D-056):
 
-    python -m audiosequencer.gui
+- **macOS:** open the app once and dismiss the warning, then go to System Settings → Privacy &
+  Security, scroll down, click **Open Anyway** and enter your password. After that it opens normally.
+- **Windows:** when "Windows protected your PC" appears, click **More info → Run anyway**.
 
-Drop (or Open) the show file and the New Mix, pick the Show, click Repair, review the summary,
-then Save. Your original show and audio files are never changed.
+## Install and run from source (macOS and Windows)
+
+For developers, or until the builds are out.
+
+1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/).
+2. Download this repo: `git clone https://github.com/ShivanshV/AudioSequencer.git`, or on GitHub
+   click **Code → Download ZIP** and unzip it.
+3. Open a terminal in the repo folder and create a virtual environment:
+   - macOS: `python3 -m venv .venv` then `source .venv/bin/activate`
+   - Windows: `py -m venv .venv` then `.venv\Scripts\activate`
+4. Install the app and its dependencies (PySide6, numpy, scipy, soundfile): `pip install .`
+5. Launch it: `python -m audiosequencer.gui`
+
+Next time, just activate the environment (step 3's second command) and launch (step 5).
+
+Drop (or Open) the show file and the New Mix, pick the Show and click Repair. The repaired copy is
+saved straight away beside the New Mix as `<show file> (repaired).qxw`, with an HTML report next
+to it. Your original show and audio files are never changed.
+
+Developing? Use `pip install -e '.[test]'` instead, so code changes take effect without reinstalling.
 
 ## Layout
 
