@@ -8,9 +8,15 @@ Ready-made builds will be on the [Releases page](https://github.com/ShivanshV/Au
 (milestone M4, not available yet). They are free and unsigned, so your computer warns you the
 first time (D-056):
 
-- **macOS:** open the app once and dismiss the warning, then go to System Settings → Privacy &
-  Security, scroll down, click **Open Anyway** and enter your password. After that it opens normally.
-- **Windows:** when "Windows protected your PC" appears, click **More info → Run anyway**.
+- **macOS (Apple Silicon Macs only; on an Intel Mac, install from source below):** open the
+  downloaded `.dmg` and drag the app to Applications. Open it once and dismiss the warning, then go
+  to System Settings → Privacy & Security, scroll down, click **Open Anyway** and enter your
+  password. After that it opens normally.
+- **Windows:** right-click the downloaded `.zip`, choose **Extract All**, and run
+  `AudioSequencer.exe` from the extracted folder (running it from inside the zip fails). When
+  "Windows protected your PC" appears, click **More info → Run anyway**. If Windows blocks it with
+  no Run anyway button, Smart App Control is on and blocks all unsigned apps: install from source
+  below instead.
 
 ## Install and run from source (macOS and Windows)
 

@@ -121,7 +121,7 @@ The product has four modules, with dependencies pointing inward only: GUI → Re
 - **M1 Engine:** Music Map builder and Cue placer, format-free, passing the spike 1 synthetic cases and both real pairs.
 - **M2 .qxw read and write plus Repair service:** D-012 and D-022 to D-039. FFNight repaired end to end and opened cleanly in QLC+ 5.3.1.
 - **M3 GUI from source.**
-- **M4 Unsigned builds on GitHub Releases** (D-056): GitHub Actions builds a macOS app and a Windows program with PyInstaller and attaches them to a Release. On a clean Mac and a clean Windows machine they open after the one-time OS override, install nothing else, need no Python, and repair a show. Each is under 150 MB. If that fails, fall back to a Rust engine with Tauri (D-041). No signing or notarisation.
+- **M4 Unsigned builds on GitHub Releases** (D-056): GitHub Actions builds an arm64 macOS app (ad-hoc signed, in a `.dmg`) and a one-folder Windows program (in a `.zip`) with PyInstaller and attaches them to a Release. On a clean Apple Silicon Mac and a clean Windows machine (Smart App Control off) they open after the one-time OS override, without macOS calling the app "damaged", install nothing else, need no Python, and repair a show. Each is under 150 MB. If that fails, fall back to a Rust engine with Tauri (D-041). No signing or notarisation.
 
 ## Testing Decisions
 
@@ -171,7 +171,7 @@ The product has four modules, with dependencies pointing inward only: GUI → Re
   - Re-encodes, DAW effects and loudness changes are untested.
   - The match for speed changes without pitch kept is marginal (0.48% against the 0.5% limit).
   - Packaging PySide6, numpy and scipy within 150 MB as an app that runs on a clean machine is unproven (M4).
-  - Builds are unsigned, so every user must get past an OS warning once, and some may not trust the download.
+  - Builds are unsigned, so every user must get past an OS warning once, and some may not trust the download. Windows Smart App Control blocks them outright, and Intel Macs get no build; those users install from source.
   - The writer depends on QLC+ keeping its timeline XML layout (ADR 0001).
 - **Test seams (approved):** two seams, **Engine** and **Repair**. One seam (Repair only) would be the ideal. The Engine seam is kept because the engine must be format-free (CLAUDE.md) and M1 ships it alone. It also lets the spike 1 criteria be checked directly on Music Maps.
 - **Issue tracker:** `docs/SPEC.md` is the source of truth; it is also filed as a GitHub issue labelled `ready-for-agent`.
