@@ -16,7 +16,6 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 import numpy as np
-from scipy.signal import resample_poly
 
 from audiosequencer.engine.audio import ANALYSIS_RATE, LoadedAudio
 from audiosequencer.engine.coarse import SMOOTH_FRAMES, Variant, coarse_runs
@@ -24,6 +23,7 @@ from audiosequencer.engine.contracts import EditPoint, Gap, MatchedSegment, Musi
 from audiosequencer.engine.features import (band_stats, log_mel, normalise_frames, normalise_pair,
                                             onset_envelope)
 from audiosequencer.engine.repeats import ambiguous_regions
+from audiosequencer.engine.resample import resample_poly
 
 COARSE_HOP, COARSE_FFT = 2048, 4096
 FINE_HOP, FINE_FFT = 256, 1024

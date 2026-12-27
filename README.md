@@ -28,7 +28,7 @@ For developers, or until the builds are out.
 3. Open a terminal in the repo folder and create a virtual environment:
    - macOS: `python3 -m venv .venv` then `source .venv/bin/activate`
    - Windows: `py -m venv .venv` then `.venv\Scripts\activate`
-4. Install the app and its dependencies (PySide6, numpy, scipy, soundfile): `pip install .`
+4. Install the app and its dependencies (PySide6, numpy, soundfile): `pip install .`
 5. Launch it: `python -m audiosequencer.gui`
 
 Next time, just activate the environment (step 3's second command) and launch (step 5).
