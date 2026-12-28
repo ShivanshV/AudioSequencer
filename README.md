@@ -12,9 +12,8 @@ Under **Assets**, pick the file for your computer:
 | Mac with Apple Silicon (M1 or later), macOS 15 or newer | `AudioSequencer-<version>-macos-arm64.dmg` |
 | Windows 10 or 11 (64-bit) | `AudioSequencer-<version>-windows-x64.zip` |
 
-You don't need to install Python. The builds are free and unsigned, so the first time you open one
-your computer warns you that it can't check the developer. You only have to get past this once
-(D-056).
+The builds are free and unsigned, so the first time you open one
+your computer warns you that it can't check the developer.
 
 On an Intel Mac or a Mac older than macOS 15, install from source instead (below).
 
