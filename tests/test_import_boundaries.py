@@ -25,6 +25,14 @@ def imports_of(package_dir: Path) -> set[str]:
     return names
 
 
+def test_tokens_import_only_the_standard_library_basics():
+    """The design tokens are plain data both Repair and the GUI read: no Qt, GUI, format or package imports."""
+    tree = ast.parse((PACKAGE / "tokens.py").read_text())
+    names = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    names |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    assert names <= {"__future__", "dataclasses", "typing"}
+
+
 def violations(package: str, forbidden: tuple[str, ...]) -> list[str]:
     return sorted(n for n in imports_of(PACKAGE / package)
                   if any(n == f or n.startswith(f + ".") for f in forbidden))
@@ -54,9 +62,11 @@ def test_only_the_show_format_module_touches_xml():
 
 
 def test_gui_calls_only_the_repair_seam():
-    """The GUI imports the package only through ``audiosequencer.repair`` (SPEC "Modules" 4)."""
+    """The GUI imports the package only through ``audiosequencer.repair``, plus the design tokens
+    it styles itself with (SPEC "Modules" 4, "Design tokens")."""
     imports = imports_of(PACKAGE / "gui")
     own = sorted(n for n in imports if n.startswith("audiosequencer")
-                 and n != "audiosequencer.repair" and not n.startswith("audiosequencer.gui"))
+                 and n not in ("audiosequencer.repair", "audiosequencer.tokens")
+                 and not n.startswith("audiosequencer.gui"))
     assert own == []
     assert violations("gui", ("numpy", "scipy", "soundfile")) == []
