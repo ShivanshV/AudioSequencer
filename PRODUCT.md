@@ -31,7 +31,7 @@ Used beside QLC+, on a laptop or a desk machine, in light or dark system appeara
 - Flow is fixed (D-055, D-059): show file + New Mix → pick Show → Repair → Result with Open report / Show in Finder (Explorer). No Cancel (D-075). No "Open in QLC+" (D-083).
 - Original show file and audio are never modified; output is `<show> (repaired).qxw` beside the New Mix.
 - App: system fonts only, follows system light/dark, no web engine, no custom fonts, no large images, start-up as fast as today, build under 150 MB.
-- Report: one HTML file, inline CSS, no scripts, no external files (D-040); light, dark and print styles.
+- Report: one HTML file, inline CSS, no scripts, no external files (D-040, D-088); light, dark and print styles.
 - Terms: Show, Cue, Track, Old Mix, New Mix, Music Map, Moved, Cut, Flagged, Flagged Track, Gap, Show time.
 - English only. Accessibility targets are out of scope for M5 (D-077).
 

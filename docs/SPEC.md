@@ -270,7 +270,7 @@ The visual direction (accent colour, shape, icon style) is picked first by the u
 ### The Report: appearance and keeping
 49. As a designer, I want the Report to follow my light or dark setting and use the same accent colour as the app, so that it looks like the same product.
 50. As a designer, I want the Report to print cleanly in light, with the collapsed sections printed open, so that a paper copy is complete.
-51. As a designer, I want the Report to stay one self-contained HTML file with no scripts or external files, so that it opens on any machine and keeps working (D-040).
+51. As a designer, I want the Report to stay one self-contained HTML file with no scripts or external files, so that it opens on any machine and keeps working (self-contained: D-040; no scripts: D-088).
 52. As a designer, I want the app's icon in the Report's header, so that I recognise it among other files.
 
 ### Maintainers
@@ -292,7 +292,7 @@ The visual direction (accent colour, shape, icon style) is picked first by the u
     5. "To check" (Flagged Cue cards).
     6. "To program" (Gaps).
     7. Collapsed sections: Music Map, Every Cue, Cut Cues, each with its count in the heading.
-  - **Report format:** still one self-contained HTML file with inline CSS and no scripts or external files (D-040). The CSS comes from the design tokens and has light and dark variants chosen by the reader's colour-scheme preference, plus a print style (light, collapsed sections open).
+  - **Report format:** still one self-contained HTML file with inline CSS and no scripts or external files (D-040, D-088). The CSS comes from the design tokens and has light and dark variants chosen by the reader's colour-scheme preference, plus a print style (light, collapsed sections open).
   - **The timeline is inline SVG:**
     - Two horizontal strips, Old Mix above and New Mix below, each scaled to its own length, with m:ss tick labels.
     - One filled band per matched Music Map segment joins its old span to its new span. Segments are told apart by a small cycled palette that never reuses the outcome, warning or accent colours, plus a segment number on both strips (D-080), and a speed change is labelled on the band.
