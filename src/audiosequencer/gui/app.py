@@ -109,10 +109,12 @@ def _dropped_file(event) -> Path | None:
 
 class RepairWorker(QObject):
     """Runs one Repair and saves the repaired copy (D-055) off the UI thread; reports back
-    ``(RepairResult, SaveResult)`` or a plain-language message."""
+    ``(RepairResult, SaveResult)`` or a plain-language message. ``stage`` tells each
+    ``repair.Stage`` as it starts; it is emitted on the worker thread (D-065)."""
 
     done = Signal(object)
     failed = Signal(str)
+    stage = Signal(object)
 
     def __init__(self, show_path: Path, show_id: int, new_mix_path: Path):
         super().__init__()
@@ -121,8 +123,8 @@ class RepairWorker(QObject):
     @Slot()
     def run(self) -> None:
         try:
-            result = repair.repair(*self._args)
-            self.done.emit((result, repair.save_repaired(result)))
+            result = repair.repair(*self._args, on_stage=self.stage.emit)
+            self.done.emit((result, repair.save_repaired(result, on_stage=self.stage.emit)))
         except repair.Refusal as refusal:
             self.failed.emit(refusal.message)
         except Exception:  # noqa: BLE001  (never show exception text, SPEC "Contracts")
@@ -156,7 +158,7 @@ class MainWindow(QMainWindow):
         self._repair_button = QPushButton("Repair")
         self._repair_button.clicked.connect(self._start_repair)
         self._progress = QProgressBar()
-        self._progress.setRange(0, 0)  # busy: matching does not report how far it has got
+        self._progress.setRange(0, 0)  # busy: stages are named, never measured
         self._progress.setVisible(False)
         self._status = QLabel()
         self._status.setWordWrap(True)
@@ -277,12 +279,16 @@ class MainWindow(QMainWindow):
         if choice is None or self._show_path is None or self._new_mix_path is None:
             return
         self._clear_result()
-        self._status.setText("Matching the old music to the New Mix. This can take a minute…")
+        self._status.setText("Starting…")
         self._progress.setVisible(True)
         self._thread = QThread(self)
         self._worker = RepairWorker(self._show_path, choice.function_id, self._new_mix_path)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
+        # The worker lives on the thread, so this queued connection brings each stage to the
+        # UI thread. Keep it a method defined here: a lambda, or an override in a Python subclass,
+        # would run on the worker thread (PySide6).
+        self._worker.stage.connect(self._show_stage)
         self._worker.done.connect(self._repaired)
         self._worker.failed.connect(self._repair_failed)
         self._worker.done.connect(self._thread.quit)
@@ -290,6 +296,10 @@ class MainWindow(QMainWindow):
         self._thread.finished.connect(self._repair_finished)
         self._update_controls()
         self._thread.start()
+
+    @Slot(object)
+    def _show_stage(self, stage: repair.Stage) -> None:
+        self._status.setText(f"{stage.value}…")  # a name only: no invented percentages
 
     @Slot(object)
     def _repaired(self, done: tuple[repair.RepairResult, repair.SaveResult]) -> None:
