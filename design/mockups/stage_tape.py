@@ -157,7 +157,7 @@ def timeline(d, W=920):
             o.append(f'<a href="#s{i + 1}" class="tape t{k}" aria-label="Segment {i + 1}: show its times"><rect x="{x - tw / 2:.1f}" y="{y}" width="{tw}" height="{th}"/>'
                      f'<text x="{x:.1f}" y="{y + 9.2:.1f}" text-anchor="middle">{i + 1}</text></a>')
     for i, (a, b, c, f, unsure, sp) in enumerate(segs):
-        g = [f'<g class="sel" id="s{i + 1}">']
+        g = [f'<g class="sel sel{i + 1}">']
         for p0, p1, y, ya, yb, t0, t1 in ((ox(a), ox(b), y_tick_o, y_tick_o + 4, y0, a, b),
                                           (nx(c), nx(f), y_tick_n, y1 + sh, y_tick_n - 11, c + st, f + st)):
             g.append(f'<line x1="{p0:.1f}" x2="{p0:.1f}" y1="{ya}" y2="{yb}"/><line x1="{p1:.1f}" x2="{p1:.1f}" y1="{ya}" y2="{yb}"/>'
@@ -166,7 +166,7 @@ def timeline(d, W=920):
     # Flagged markers: a caution tick through the New strip and a triangle in their own lane
     for j, (name, trk, t, why) in enumerate(d["flagged"]):
         x = nx(t)
-        o.append(f'<a href="#c{j + 1}" class="mk" id="m{j + 1}"><title>Flagged: {e(name)}, {trk}, {mss(t + st)}</title>'
+        o.append(f'<a href="#f{j + 1}" class="mk" id="m{j + 1}"><title>Flagged: {e(name)}, {trk}, {mss(t + st)}</title>'
                  f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{y0 + sh}" y2="{y1}" class="guide"/>'
                  f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{y1 - 3}" y2="{y1 + sh + 3}" class="tickf"/>'
                  f'<path d="M{x:.1f},{y_flag} l-5.5,9 h11 z" class="tri"/>'
@@ -186,13 +186,13 @@ TL_CSS = '''.tl{display:block;width:100%;height:auto;font-family:inherit;overflo
 .acue{stroke:var(--text);stroke-width:1.5}.tl .acl{font-size:11px;font-weight:650;fill:var(--text)}
 .speed{font-size:10.5px;font-weight:650;fill:var(--text);paint-order:stroke;stroke:var(--floor);stroke-width:3px}
 .tape{cursor:pointer}.tape:focus-visible{outline:none}.tape:focus-visible rect,.tape:hover rect{stroke:var(--text);stroke-width:1.5}
-.sel{display:none}.sel:target{display:inline}.sel line{stroke:var(--text);stroke-width:1;stroke-dasharray:2 2}
+.sel{display:none}.sel line{stroke:var(--text);stroke-width:1;stroke-dasharray:2 2}
 .sel text{font-size:11.5px;font-weight:700;fill:var(--text);font-variant-numeric:tabular-nums;paint-order:stroke;stroke:var(--floor);stroke-width:4px}
-body:has(.sel:target) .tl .tick,body:has(.sel:target) .tl .acl{opacity:.2}body:has(.sel:target) .band{fill-opacity:.07;stroke-opacity:.2}
-body:has(.sel:target) .speed{opacity:.3}
+body:has(.as:target) .tl .tick,body:has(.as:target) .tl .acl{opacity:.2}body:has(.as:target) .band{fill-opacity:.07;stroke-opacity:.2}
+body:has(.as:target) .speed{opacity:.3}
 .mk .tri{fill:var(--flag-mark)}.mk .tickf{stroke:var(--flag-mark);stroke-width:2}
 .mk .guide{stroke:var(--flag-mark);stroke-width:1.5;stroke-dasharray:2 3;opacity:0;transition:opacity .15s}
-.mk:hover .guide,.mk:focus-visible .guide,.mk:target .guide{opacity:1}.mk:hover .tri,.mk:target .tri{transform-box:fill-box;transform-origin:50% 0;transform:scale(1.35)}
+.mk:hover .guide,.mk:focus-visible .guide{opacity:1}.mk:hover .tri{transform-box:fill-box;transform-origin:50% 0;transform:scale(1.35)}
 .mk:focus-visible{outline:none}.mk:focus-visible .tri{stroke:var(--text);stroke-width:1.2}'''
 
 
@@ -230,12 +230,17 @@ def report(d, rows, cut_rows, warnings):
     st = d["start"]
     warn = "".join(f'<p>{I_WARN}<span>{e(w)}</span></p>' for w in warnings)
     cards = "".join(
-        f'<a class="card" id="c{j + 1}" href="#m{j + 1}"><span class="cn"><b>{e(n)}</b><span>{trk}</span></span>'
+        f'<a class="card" id="c{j + 1}" href="#f{j + 1}"><span class="cn"><b>{e(n)}</b><span>{trk}</span></span>'
         f'<span class="ctm">{mss(t + st)}</span><span class="cw">{e(why)}</span></a>'
         for j, (n, trk, t, why) in enumerate(d["flagged"]))
-    hl_rules = "".join(f"body:has(#s{j}:target) .r{j}{{display:flex}}body:has(#s{j}:target) .band.n{j}{{fill-opacity:.6;stroke-opacity:1}}"
-                       for j in range(1, len(d["segs"]) + 1)) + "".join(f"body:has(#c{j}:hover,#c{j}:focus-visible,#c{j}:target) #m{j} .guide{{opacity:1}}"
-                       f"body:has(#m{j}:hover,#m{j}:focus-visible,#m{j}:target) #c{j}{{border-color:var(--flag-mark);background:var(--flag-tint)}}"
+    # Links target empty anchors pinned to the viewport (.anchors), so following one never scrolls the page.
+    anchors = "".join(f'<i id="s{j}" class="as"></i>' for j in range(1, len(d["segs"]) + 1)) + \
+        "".join(f'<i id="f{j}"></i>' for j in range(1, len(d["flagged"]) + 1)) + '<i id="none"></i>'
+    hl_rules = "".join(f"body:has(#s{j}:target) .r{j}{{display:flex}}body:has(#s{j}:target) .sel{j}{{display:inline}}"
+                       f"body:has(#s{j}:target) .band.n{j}{{fill-opacity:.6;stroke-opacity:1}}"
+                       for j in range(1, len(d["segs"]) + 1)) + "".join(f"body:has(#c{j}:hover,#c{j}:focus-visible,#f{j}:target) #m{j} .guide{{opacity:1}}"
+                       f"body:has(#f{j}:target) #m{j} .tri{{transform-box:fill-box;transform-origin:50% 0;transform:scale(1.35)}}"
+                       f"body:has(#m{j}:hover,#m{j}:focus-visible,#f{j}:target) #c{j}{{border-color:var(--flag-mark);background:var(--flag-tint)}}"
                        for j in range(1, len(d["flagged"]) + 1))
     gaps = "".join(f'<li><span class="t">{mss(a + st)}</span><span class="to">to</span><span class="t">{mss(b + st)}</span>'
                    f'<span class="len">{gap_len(b - a)}</span></li>' for a, b in d["gaps"])
@@ -248,10 +253,10 @@ def report(d, rows, cut_rows, warnings):
     shown = lambda k, n: f'<p class="mock">Mockup: {k} of {n} rows shown.</p>' if k < n else ""
     return f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Repair report: {e(d["show"])}</title><style>{THEMES}{REPORT_CSS}{TL_CSS}{hl_rules}</style></head><body>
-<main>
+<div class="anchors" aria-hidden="true">{anchors}</div><main>
 <header>{app_icon(36)}<div><h1>{e(d["show"])}</h1><p>{e(d["file"])} <span aria-hidden="true">·</span> repaired {d["when"]}</p></div></header>
 <figure class="map">{timeline(d)}
-<span id="none"></span>{readout(d)}<figcaption><span><i class="k removed"></i>Not in the New Mix</span><span><i class="k hatch"></i>Gap: no Cues yet</span><span><i class="k flag"></i>Flagged Cue</span><span><i class="k dash"></i>Unsure match</span></figcaption></figure>
+{readout(d)}<figcaption><span><i class="k removed"></i>Not in the New Mix</span><span><i class="k hatch"></i>Gap: no Cues yet</span><span><i class="k flag"></i>Flagged Cue</span><span><i class="k dash"></i>Unsure match</span></figcaption></figure>
 <p class="hl">{headline(d)}</p>
 <p class="facts">{f'Old Mix: {len(d["audio_cues"])} Audio Cues, the last from {mss(d["audio_cues"][-1][0])} <span>·</span> ' if len(d.get("audio_cues", [])) > 1 else ""}{d["coverage"]}% of the old music was found in the New Mix <span>·</span> New Mix {mss(d["new_len"])} long <span>·</span> Show times as on the QLC+ timeline</p>
 {f'<div class="notice" role="note">{warn}</div>' if warnings else ""}
@@ -268,6 +273,7 @@ def report(d, rows, cut_rows, warnings):
 
 REPORT_CSS = f'''*{{box-sizing:border-box;margin:0}}
 html{{background:var(--floor);color:var(--text);font:13px/1.5 {FONT};-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}}
+.anchors{{position:fixed;top:0;left:0;width:0;height:0;overflow:hidden}}.anchors i{{position:fixed;top:0;left:0}}
 ::selection{{background:var(--accent);color:var(--on-accent)}}
 main{{max-width:968px;margin:0 auto;padding:36px 24px 64px}}
 header{{display:flex;gap:14px;align-items:center;margin-bottom:28px}}header svg{{flex:none;border-radius:8px}}
@@ -286,7 +292,7 @@ section{{margin-top:40px}}h2{{font-size:15px;font-weight:700;letter-spacing:-.00
 .cnt{{font-size:13px;font-weight:650;color:var(--muted)}}.cnt.fl{{color:var(--flag)}}.hint{{color:var(--muted);font-size:12px;margin:2px 0 12px}}
 .cards{{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px}}
 .card{{display:grid;align-content:start;grid-template-columns:1fr auto;gap:2px 12px;padding:11px 14px 12px;background:var(--surface);border:1px solid var(--line);border-radius:4px;color:inherit;text-decoration:none;transition:border-color .15s,background-color .15s}}
-.card:hover,.card:focus-visible,.card:target{{border-color:var(--flag-mark);background:var(--flag-tint);outline:none}}
+.card:hover,.card:focus-visible{{border-color:var(--flag-mark);background:var(--flag-tint);outline:none}}
 .cn b{{font-size:14px;font-weight:650}}.cn span{{color:var(--muted);font-size:12px;margin-left:8px}}
 .ctm{{font-size:14px;font-weight:700;color:var(--flag);text-align:right}}.cw{{grid-column:1/-1;font-size:12.5px;color:var(--muted);line-height:1.45;text-wrap:pretty}}
 .gaps{{list-style:none;padding:0;margin-top:12px;max-width:420px;border-top:1px solid var(--line)}}
