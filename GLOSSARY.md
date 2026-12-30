@@ -60,3 +60,9 @@ _Avoid_: near-edit, uncertain, warning
 **Flagged Track**:
 The single muted track in a repaired **Show** that holds every **Flagged** cue at its proposed time, for the user to check and then unmute.
 _Avoid_: review track, FLAGGED track
+
+### What the user gets
+
+**Report**:
+The HTML file saved beside a repaired **Show** that explains its **Repair**: the **Music Map**, every **Cue**'s outcome, the **Gaps** and any warnings.
+_Avoid_: summary, log, results page
