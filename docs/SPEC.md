@@ -301,6 +301,7 @@ The visual direction (accent colour, shape, icon style) is picked first by the u
     - Each Flagged Cue is a small marker on the New Mix at its proposed time.
     - Bands and markers carry SVG titles giving their times as hover detail.
     - Hovering or clicking a "To check" card highlights its marker on the timeline, and hovering a marker highlights its card, with CSS only (`:has()`, `:hover`, `:target`); browsers without `:has()` lose only the highlight (D-085).
+    - Clicking a segment's number selects it: its old and new times appear on the two axes and in a panel under the picture, CSS only (D-086).
     - Repeated music shows as several bands leaving one old span.
   - **Headline wording rules:** counts come from the Repair Result. Each clause is left out or reworded when its count is zero ("Nothing to check.", "No new music to program."). Gap time is summed and rounded to whole minutes, or to seconds under a minute. Wording follows the glossary terms (Moved, Cut, Flagged, Gap, Flagged Track).
   - **Times:** every time above the fold (timeline ticks, Flagged markers, headline, cards and Gap list) is Show time, as on the QLC+ timeline, in m:ss. The Repair Result carries the New Mix's Show-time start so the Report can convert (D-079). The existing millisecond formatting stays in the collapsed tables, each labelled with its time base.
@@ -310,7 +311,7 @@ The visual direction (accent colour, shape, icon style) is picked first by the u
   - **Window:** default about 640×560, with a sensible minimum size. A centred content column of fixed maximum width.
   - **Drop zone states:** empty, hover-valid, hover-invalid, filled, refused. The valid or invalid check happens on drag-enter from the file extension, using the same accepted types as today. The whole card is clickable. State changes animate colour and border over about 150 ms with Qt's animation classes.
   - **Styling:** one app-wide Qt stylesheet built from the design tokens for the current colour scheme, rebuilt when the system scheme changes. System fonts only. Icons are small bundled SVGs.
-  - **Problems:** load refusals show on the show drop zone. Repair and save refusals show as an inline notice. The low-match and other warnings show as a notice on the Result screen. Only unexpected errors use a dialog, with today's wording (D-066).
+  - **Problems:** load refusals show on the show drop zone. Repair and save refusals show as an inline notice. The low-match and other warnings show as a notice on the Result screen. A long list of warnings scrolls inside the notice, which has no border and fades at its bottom edge when it overflows (D-087). Only unexpected errors use a dialog, with today's wording (D-066).
   - **Window title** is "AudioSequencer", and the inputs screen has one explanatory line (D-073).
   - **No Cancel** (D-075).
 - **Packaging:** the app icon is added as `.icns` for macOS and `.ico` for Windows, wired into the PyInstaller builds and set on the window. The builds must keep whatever Qt piece SVG icons need. Builds stay under 150 MB (D-056).
@@ -346,7 +347,7 @@ The visual direction (accent colour, shape, icon style) is picked first by the u
 - Any change to the flow, the matching or the Cue placement (D-059).
 - Accessibility requirements: contrast targets, keyboard focus and shortcuts, colour-independent outcomes, reduced motion (D-077).
 - Cancelling a running Repair (D-075).
-- Interactivity in the Report beyond native collapse, hover titles and the CSS-only link between "To check" cards and their timeline markers (D-085): no scripts, filtering, sorting, zoom or audio playback.
+- Interactivity in the Report beyond native collapse, hover titles and the CSS-only link between "To check" cards and their timeline markers (D-085) and selecting a segment by its number (D-086): no scripts, filtering, sorting, zoom or audio playback.
 - An in-app timeline editor or review UI (unchanged from the MVP).
 - Custom bundled fonts, a web engine, or a fully branded look that ignores the system appearance (D-060).
 - Translations (English only, D-058).

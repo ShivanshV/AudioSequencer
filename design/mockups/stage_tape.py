@@ -129,10 +129,10 @@ def timeline(d, W=920):
         k = i % 6 + 1
         tip = f'{i + 1}: old {mss(a)} to {mss(b)}, now {mss(c + st)} to {mss(f + st)}' + \
               (f', {abs(round((sp - 1) * 100))}% {"faster" if sp > 1 else "slower"}' if sp else "") + (", unsure match" if unsure else "")
-        cls = f"band t{k}" + (" unsure" if unsure else "")
+        cls = f"band t{k} n{i + 1}" + (" unsure" if unsure else "")
         bands.append(f'<path d="M{ox(a):.1f},{y0 + sh} L{ox(b):.1f},{y0 + sh} L{nx(f):.1f},{y1} L{nx(c):.1f},{y1} Z" class="{cls}"><title>{tip}</title></path>')
         for p, q, y in ((ox(a), ox(b), y0), (nx(c), nx(f), y1)):
-            strips.append(f'<rect x="{p:.1f}" y="{y}" width="{max(1.5, q - p):.1f}" height="{sh}" class="seg t{k}{" unsure" if unsure else ""}"><title>{tip}</title></rect>')
+            strips.append(f'<rect x="{p:.1f}" y="{y}" width="{max(1.5, q - p):.1f}" height="{sh}" class="seg t{k} n{i + 1}{" unsure" if unsure else ""}"><title>{tip}</title></rect>')
         if sp:
             txt = f'{abs(round((sp - 1) * 100))}% {"faster" if sp > 1 else "slower"}'
             ym, half = (y0 + sh + y1) / 2, len(txt) * 2.9 + 4
@@ -154,8 +154,15 @@ def timeline(d, W=920):
             y = (ybase + (1 - r) * lane) if which == "o" else (ybase + r * lane)
             k = i % 6 + 1
             x = min(max(xs[i], pad + tw / 2), W - pad - tw / 2)
-            o.append(f'<g class="tape t{k}"><rect x="{x - tw / 2:.1f}" y="{y}" width="{tw}" height="{th}"/>'
-                     f'<text x="{x:.1f}" y="{y + 9.2:.1f}" text-anchor="middle">{i + 1}</text></g>')
+            o.append(f'<a href="#s{i + 1}" class="tape t{k}" aria-label="Segment {i + 1}: show its times"><rect x="{x - tw / 2:.1f}" y="{y}" width="{tw}" height="{th}"/>'
+                     f'<text x="{x:.1f}" y="{y + 9.2:.1f}" text-anchor="middle">{i + 1}</text></a>')
+    for i, (a, b, c, f, unsure, sp) in enumerate(segs):
+        g = [f'<g class="sel" id="s{i + 1}">']
+        for p0, p1, y, ya, yb, t0, t1 in ((ox(a), ox(b), y_tick_o, y_tick_o + 4, y0, a, b),
+                                          (nx(c), nx(f), y_tick_n, y1 + sh, y_tick_n - 11, c + st, f + st)):
+            g.append(f'<line x1="{p0:.1f}" x2="{p0:.1f}" y1="{ya}" y2="{yb}"/><line x1="{p1:.1f}" x2="{p1:.1f}" y1="{ya}" y2="{yb}"/>'
+                     f'<text x="{p0 - 4:.1f}" y="{y}" text-anchor="end">{mss(t0)}</text><text x="{p1 + 4:.1f}" y="{y}">{mss(t1)}</text>')
+        o.append("".join(g) + "</g>")
     # Flagged markers: a caution tick through the New strip and a triangle in their own lane
     for j, (name, trk, t, why) in enumerate(d["flagged"]):
         x = nx(t)
@@ -178,6 +185,11 @@ TL_CSS = '''.tl{display:block;width:100%;height:auto;font-family:inherit;overflo
 .tape rect{fill:var(--c)}.tape text{font-size:9.5px;font-weight:800;fill:var(--on-tape);font-variant-numeric:tabular-nums}
 .acue{stroke:var(--text);stroke-width:1.5}.tl .acl{font-size:11px;font-weight:650;fill:var(--text)}
 .speed{font-size:10.5px;font-weight:650;fill:var(--text);paint-order:stroke;stroke:var(--floor);stroke-width:3px}
+.tape{cursor:pointer}.tape:focus-visible{outline:none}.tape:focus-visible rect,.tape:hover rect{stroke:var(--text);stroke-width:1.5}
+.sel{display:none}.sel:target{display:inline}.sel line{stroke:var(--text);stroke-width:1;stroke-dasharray:2 2}
+.sel text{font-size:11.5px;font-weight:700;fill:var(--text);font-variant-numeric:tabular-nums;paint-order:stroke;stroke:var(--floor);stroke-width:4px}
+body:has(.sel:target) .tl .tick,body:has(.sel:target) .tl .acl{opacity:.2}body:has(.sel:target) .band{fill-opacity:.07;stroke-opacity:.2}
+body:has(.sel:target) .speed{opacity:.3}
 .mk .tri{fill:var(--flag-mark)}.mk .tickf{stroke:var(--flag-mark);stroke-width:2}
 .mk .guide{stroke:var(--flag-mark);stroke-width:1.5;stroke-dasharray:2 3;opacity:0;transition:opacity .15s}
 .mk:hover .guide,.mk:focus-visible .guide,.mk:target .guide{opacity:1}.mk:hover .tri,.mk:target .tri{transform-box:fill-box;transform-origin:50% 0;transform:scale(1.35)}
@@ -204,6 +216,16 @@ def ms(s):
     return f"{int(s // 60)}:{s % 60:06.3f}"
 
 
+def readout(d):
+    st, out = d["start"], []
+    for i, (a, b, c, f, u, sp) in enumerate(d["segs"]):
+        spd = "Same speed" if not sp else f'{abs(round((sp - 1) * 100))}% {"faster" if sp > 1 else "slower"}'
+        out.append(f'<div class="ro r{i + 1}"><span class="tape t{i % 6 + 1}">{i + 1}</span>'
+                   f'<span><small>Old Mix</small><b>{ms(a)} to {ms(b)}</b></span><span><small>New Mix, Show time</small><b>{ms(c + st)} to {ms(f + st)}</b></span>'
+                   f'<span><small>Speed</small>{spd}</span><span><small>Match</small>{"Unsure" if u else "Sure"}</span><a href="#none">Clear</a></div>')
+    return "".join(out)
+
+
 def report(d, rows, cut_rows, warnings):
     st = d["start"]
     warn = "".join(f'<p>{I_WARN}<span>{e(w)}</span></p>' for w in warnings)
@@ -211,12 +233,13 @@ def report(d, rows, cut_rows, warnings):
         f'<a class="card" id="c{j + 1}" href="#m{j + 1}"><span class="cn"><b>{e(n)}</b><span>{trk}</span></span>'
         f'<span class="ctm">{mss(t + st)}</span><span class="cw">{e(why)}</span></a>'
         for j, (n, trk, t, why) in enumerate(d["flagged"]))
-    hl_rules = "".join(f"body:has(#c{j}:hover,#c{j}:focus-visible,#c{j}:target) #m{j} .guide{{opacity:1}}"
+    hl_rules = "".join(f"body:has(#s{j}:target) .r{j}{{display:flex}}body:has(#s{j}:target) .band.n{j}{{fill-opacity:.6;stroke-opacity:1}}"
+                       for j in range(1, len(d["segs"]) + 1)) + "".join(f"body:has(#c{j}:hover,#c{j}:focus-visible,#c{j}:target) #m{j} .guide{{opacity:1}}"
                        f"body:has(#m{j}:hover,#m{j}:focus-visible,#m{j}:target) #c{j}{{border-color:var(--flag-mark);background:var(--flag-tint)}}"
                        for j in range(1, len(d["flagged"]) + 1))
     gaps = "".join(f'<li><span class="t">{mss(a + st)}</span><span class="to">to</span><span class="t">{mss(b + st)}</span>'
                    f'<span class="len">{gap_len(b - a)}</span></li>' for a, b in d["gaps"])
-    mm = "".join(f'<tr><td class="n"><span class="tape t{i % 6 + 1}">{i + 1}</span></td><td class="r">{ms(a)} to {ms(b)}</td><td class="r">{ms(c)} to {ms(f)}</td>'
+    mm = "".join(f'<tr><td class="n"><a href="#s{i + 1}" class="tape t{i % 6 + 1}">{i + 1}</a></td><td class="r">{ms(a)} to {ms(b)}</td><td class="r">{ms(c)} to {ms(f)}</td>'
                  f'<td>{"Same speed" if not sp else f"{abs(round((sp - 1) * 100))}% " + ("faster" if sp > 1 else "slower")}</td><td>{"Unsure" if u else "Sure"}</td></tr>'
                  for i, (a, b, c, f, u, sp) in enumerate(d["segs"]))
     ev = "".join(f'<tr><td>{e(n)}</td><td>{trk}</td><td><span class="oc {oc.lower()}">{oc}</span></td><td class="r">{old}</td><td class="r">{new or "–"}</td><td class="why">{e(why)}</td></tr>'
@@ -228,7 +251,7 @@ def report(d, rows, cut_rows, warnings):
 <main>
 <header>{app_icon(36)}<div><h1>{e(d["show"])}</h1><p>{e(d["file"])} <span aria-hidden="true">·</span> repaired {d["when"]}</p></div></header>
 <figure class="map">{timeline(d)}
-<figcaption><span><i class="k removed"></i>Not in the New Mix</span><span><i class="k hatch"></i>Gap: no Cues yet</span><span><i class="k flag"></i>Flagged Cue</span><span><i class="k dash"></i>Unsure match</span></figcaption></figure>
+<span id="none"></span>{readout(d)}<figcaption><span><i class="k removed"></i>Not in the New Mix</span><span><i class="k hatch"></i>Gap: no Cues yet</span><span><i class="k flag"></i>Flagged Cue</span><span><i class="k dash"></i>Unsure match</span></figcaption></figure>
 <p class="hl">{headline(d)}</p>
 <p class="facts">{f'Old Mix: {len(d["audio_cues"])} Audio Cues, the last from {mss(d["audio_cues"][-1][0])} <span>·</span> ' if len(d.get("audio_cues", [])) > 1 else ""}{d["coverage"]}% of the old music was found in the New Mix <span>·</span> New Mix {mss(d["new_len"])} long <span>·</span> Show times as on the QLC+ timeline</p>
 {f'<div class="notice" role="note">{warn}</div>' if warnings else ""}
@@ -249,7 +272,9 @@ html{{background:var(--floor);color:var(--text);font:13px/1.5 {FONT};-webkit-fon
 main{{max-width:968px;margin:0 auto;padding:36px 24px 64px}}
 header{{display:flex;gap:14px;align-items:center;margin-bottom:28px}}header svg{{flex:none;border-radius:8px}}
 h1{{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.15}}header p{{color:var(--muted);font-size:12.5px;margin-top:2px}}
-.map{{margin:0 0 8px}}figcaption{{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:11.5px;color:var(--muted)}}
+.map{{margin:0 0 8px}}.ro{{display:none;flex-wrap:wrap;align-items:center;gap:6px 26px;margin-top:12px;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:4px}}
+.ro small{{display:block;font-size:11px;font-weight:650;color:var(--muted)}}.ro b{{font-size:14px;font-weight:650}}.ro .tape{{background:var(--c);color:var(--on-tape);font-weight:800;padding:2px 6px;font-size:12px}}
+.ro a{{margin-left:auto;color:var(--muted);font-size:12.5px;text-underline-offset:3px}}figcaption{{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:11.5px;color:var(--muted)}}
 figcaption span{{display:inline-flex;align-items:center;gap:6px}}.k{{width:14px;height:9px;display:inline-block}}
 .k.removed{{background:var(--removed)}}.k.hatch{{background:repeating-linear-gradient(-45deg,var(--hatch) 0 2px,var(--strip) 2px 5px)}}
 .k.flag{{width:0;height:0;border:5px solid transparent;border-bottom:8px solid var(--flag-mark);border-top:0}}.k.dash{{border:1.3px dashed var(--muted)}}
@@ -274,7 +299,7 @@ details[open] summary::before{{transform:rotate(45deg)}}summary:focus-visible{{o
 .basis{{color:var(--muted);font-size:12px;margin-bottom:8px}}.mock{{color:var(--muted);font-size:11.5px;font-style:italic;margin:8px 0 4px}}
 table{{border-collapse:collapse;width:100%;font-size:12.5px;margin-bottom:12px}}th{{text-align:left;font-weight:650;color:var(--muted);font-size:11.5px;padding:6px 10px 6px 0;border-bottom:1px solid var(--line)}}
 td{{padding:5px 10px 5px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent);vertical-align:top}}.r{{text-align:right}}td.why{{color:var(--muted)}}
-td .tape{{display:inline-block;min-width:20px;text-align:center;background:var(--c);color:var(--on-tape);font-weight:800;font-size:11px;padding:0 3px}}
+td .tape{{text-decoration:none;display:inline-block;min-width:20px;text-align:center;background:var(--c);color:var(--on-tape);font-weight:800;font-size:11px;padding:0 3px}}
 .oc{{font-weight:650}}.oc.moved{{color:var(--moved)}}.oc.cut{{color:var(--cut)}}.oc.flagged{{color:var(--flag)}}
 @media print{{:root{{{css_vars(TOKENS["light"])};color-scheme:light}}html{{background:#fff}}main{{padding:0;max-width:none}}
 details>*{{display:block}}details:not([open])>table,details:not([open])>p{{display:block!important}}summary::before{{display:none}}.hint{{display:none}}.card{{break-inside:avoid}}}}'''
@@ -319,7 +344,7 @@ def window(theme, screen, label):
         inner = f'''<h1>{e(d["show"])}</h1>
 <p class="sub ok">{I_OK}<span>Repaired and saved as <b>{e(d["file"])}</b> next to the New Mix.</span></p>
 <div class="counts"><div><span class="n mv">{d["moved"]}</span><span class="l">Moved</span></div><div><span class="n ct">{d["cut"]}</span><span class="l">Cut</span></div><div><span class="n fg">{len(d["flagged"])}</span><span class="l">Flagged</span></div></div>
-{f'<div class="notice">{nt}</div>' if warns else ""}
+{f'<div class="notice{" many" if len(warns) > 2 else ""}" tabindex="0" aria-label="Warnings">{nt}</div>' if warns else ""}
 <div class="acts"><span class="btn pri">Open report</span><span class="btn">Show in Finder</span><span class="q">Repair another</span></div>
 <p class="safe">Your original show file and music were not changed.</p>'''
     return f'''<figure class="{theme}"><figcaption>{label} · {theme}</figcaption><div class="win"><div class="tb"><i></i><i></i><i></i><span>AudioSequencer</span></div><div class="col">{inner}</div></div></figure>'''
@@ -354,7 +379,8 @@ label.fl{{display:block;font-size:12px;font-weight:650;color:var(--muted);margin
 .sub{{font-size:13px;color:var(--muted)}}.sub.ok{{display:flex;gap:6px;align-items:center}}.sub.ok .i{{color:var(--moved);flex:none}}.col>h1{{margin-top:6px}}.sub b{{color:var(--text);font-weight:600}}
 .counts{{display:flex;gap:48px;margin:26px 0 22px}}.counts .n{{display:block;font-size:56px;font-weight:700;letter-spacing:-.035em;line-height:1}}
 .n.mv{{color:var(--moved)}}.n.ct{{color:var(--cut)}}.n.fg{{color:var(--flag)}}.counts .l{{font-size:13px;font-weight:650;color:var(--muted)}}
-.notice{{background:var(--warn-bg);border-radius:4px;padding:2px 13px;font-size:12.5px;line-height:1.45}}.notice p{{display:flex;gap:10px;padding:9px 0}}
+.notice{{background:var(--warn-bg);border-radius:4px;padding:2px 13px;font-size:12.5px;line-height:1.45;max-height:168px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--warn) 35%,transparent) transparent}}
+.notice.many{{padding-bottom:22px;-webkit-mask-image:linear-gradient(#000 0 calc(100% - 26px),transparent);mask-image:linear-gradient(#000 0 calc(100% - 26px),transparent)}}.notice:focus-visible{{outline:2px solid var(--accent-line);outline-offset:2px}}.notice p{{display:flex;gap:10px;padding:9px 0}}
 .notice p+p{{border-top:1px solid color-mix(in srgb,var(--warn) 25%,transparent)}}.notice .i{{flex:none;color:var(--warn);margin-top:1px}}
 .safe{{font-size:12px;color:var(--muted);margin-top:16px}}'''
 
@@ -368,7 +394,8 @@ def board(ff, bz):
          ("Running", dict(kind="running", stage=2, show="RaftaarV8 · 85 Cues",
                          zones=[("show", "filled", "FFNight.qxw", folder), ("mix", "filled", "UTDRaftaar_PerformanceMix_2026.wav", folder)])),
          ("Result, clean (FFNight)", dict(kind="result", d=ff, warnings=[])),
-         ("Result with warnings (synthetic)", dict(kind="result", d=bz, warnings=BUSY_WARNINGS))]
+         ("Result with warnings (synthetic)", dict(kind="result", d=bz, warnings=BUSY_WARNINGS)),
+         ("Result with many warnings, scrolled list (synthetic)", dict(kind="result", d=bz, warnings=MANY_WARNINGS))]
     figs = "".join(window("light", s, l) + window("dark", s, l) for l, s in S)
     return f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>AudioSequencer window states: Stage tape</title>
 <style>{THEMES}{WINDOW_CSS}</style></head><body><div class="board">{figs}</div></body></html>'''
@@ -396,6 +423,13 @@ FF_CUTS = [("Anrgy Red", "Track 2", "2:16.917"), ("Anrgy Red Flicker", "Track 2"
 BUSY_WARNINGS = ['The Show "Medley Finale (synthetic)" already has a Flagged Track from an earlier repair. Its Cues were repaired like any others, '
                  "and this repair's Flagged Cues are on a new Flagged Track. Review and delete the old one in QLC+.",
                  '"Strobe Hit 4" (Track 2, 2:41.300) and "Blackout" (Track 2, 2:41.420) overlap after the repair. They were left as placed; check them in QLC+.']
+
+
+MANY_WARNINGS = BUSY_WARNINGS + [
+    '"Riser Sweep" (Track 3, 3:05.120) and "Drop Flash" (Track 3, 3:05.200) overlap after the repair. They were left as placed; check them in QLC+.',
+    '"Chorus Wash" (Track 1, 4:12.800) and "Chorus Wash (Copy)" (Track 1, 4:12.950) overlap after the repair. They were left as placed; check them in QLC+.',
+    "The repaired show was saved, but not next to the New Mix (Medley Encore Mix.wav). It finds the music by a relative path, so keep the two folders "
+    "where they are, or save the repaired show in the New Mix's folder."]
 
 
 def busy_rows(d):
