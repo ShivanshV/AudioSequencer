@@ -11,6 +11,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 
+from PySide6.QtCore import QThread  # noqa: E402
 from PySide6.QtGui import QColor, QPalette  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QTextEdit, QWidget  # noqa: E402
 
@@ -148,6 +149,33 @@ def test_a_repair_with_flagged_cues_shows_the_count_without_extra_instructions(f
     shown = window._result_view.text()
     assert "1 Flagged" in shown
     assert "unmute" not in shown.lower() and "Flagged Track" not in shown
+    window.close()
+
+
+def test_the_status_line_names_each_stage_in_order_on_the_ui_thread(folder):
+    window = MainWindow(desktop=FakeDesktop())
+    window.choose_show_file(show_path(folder))
+    window.choose_new_mix(new_mix(folder))
+    # Record the status line from the label's side, so the window's own stage slot is what runs
+    # (a slot overridden in a Python subclass is called on the emitting thread by PySide6).
+    texts, threads = [], []
+    label = window._status
+
+    def recording_set_text(text: str) -> None:
+        texts.append(text)
+        threads.append(QThread.currentThread() == QApplication.instance().thread())
+        QLabel.setText(label, text)
+
+    label.setText = recording_set_text
+    window._repair_button.click()
+    wait_for_repair(window)
+
+    stages = [t for t in texts if t.endswith("…") and t != "Starting…"]
+    assert stages == ["Reading the show…", "Loading the music…", "Matching old to new…",
+                      "Placing Cues…", "Saving…"]
+    assert all(threads), "the status line was set off the UI thread"
+    assert not any("%" in t for t in texts)
+    assert texts[-1].startswith("Repair done.")
     window.close()
 
 

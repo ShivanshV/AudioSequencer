@@ -43,6 +43,27 @@ class SaveOverOriginal(Refusal):
     """The save path is the original show or one of the mixes, which are never modified (D-032)."""
 
 
+class Stage(Enum):
+    """The named steps of a Repair and a save, in order, as the window shows them (D-065).
+
+    Owned by Repair: the engine knows nothing about stages. The value is the words to show.
+    """
+
+    READING_THE_SHOW = "Reading the show"
+    LOADING_THE_MUSIC = "Loading the music"
+    MATCHING = "Matching old to new"
+    PLACING_CUES = "Placing Cues"
+    SAVING = "Saving"
+
+
+StageListener = Callable[[Stage], None]
+"""Told each Stage as it starts. Called on the thread that runs the Repair or the save."""
+
+
+def _quiet(_stage: Stage) -> None:
+    pass
+
+
 class WarningKind(Enum):
     LOW_MATCH = "low match"
     OVERLAP = "overlap"
@@ -160,28 +181,34 @@ def load(show_path: str | Path) -> LoadResult:
     return _plainly("reading the show file", RepairFailed, run)
 
 
-def repair(show_path: str | Path, show_id: int, new_mix_path: str | Path) -> RepairResult:
-    """Repair Show ``show_id`` of ``show_path`` to follow ``new_mix_path``. Writes nothing."""
+def repair(show_path: str | Path, show_id: int, new_mix_path: str | Path,
+           on_stage: StageListener | None = None) -> RepairResult:
+    """Repair Show ``show_id`` of ``show_path`` to follow ``new_mix_path``. Writes nothing.
+
+    ``on_stage`` is told each Repair Stage as it starts; nothing follows a refusal.
+    """
     return _plainly("repairing the show", RepairFailed,
-                    lambda: _repair(Path(show_path), show_id, Path(new_mix_path)))
+                    lambda: _repair(Path(show_path), show_id, Path(new_mix_path),
+                                    on_stage or _quiet))
 
 
 MAX_NUMBERED_NAMES = 10_000
 """How many ``(repaired N)`` names ``save_repaired`` tries before giving up."""
 
 
-def save_repaired(result: RepairResult) -> SaveResult:
+def save_repaired(result: RepairResult, on_stage: StageListener | None = None) -> SaveResult:
     """Save the repaired copy straight away (D-055): ``<show file> (repaired).qxw`` in the New
     Mix's folder, so the relative audio path works (D-020), with ``<name> - report.html`` beside
     it.
 
     When either name is taken it tries ``(repaired 2)``, ``(repaired 3)``… Both files are made
     with exclusive create, so nothing that exists, the originals included (D-032), is ever
-    overwritten, even by two saves at once.
+    overwritten, even by two saves at once. ``on_stage`` is told ``Stage.SAVING``.
     """
     folder, stem = result.new_mix_path.parent, result.show_path.stem
 
     def run() -> SaveResult:
+        (on_stage or _quiet)(Stage.SAVING)
         for n in range(1, MAX_NUMBERED_NAMES + 1):
             name = f"{stem} (repaired)" if n == 1 else f"{stem} (repaired {n})"
             output_path = folder / f"{name}{result.show_path.suffix}"
@@ -235,16 +262,19 @@ def _cannot_save(folder: Path) -> SaveFailed:
                       "exists and you can write to it.")
 
 
-def save(result: RepairResult, output_path: str | Path) -> SaveResult:
+def save(result: RepairResult, output_path: str | Path,
+         on_stage: StageListener | None = None) -> SaveResult:
     """Write the repaired show to ``output_path`` and the report beside it (D-034).
 
     Refuses to write over the original show, the Old Mix or the New Mix (D-032), and warns
     when ``output_path`` is not in the New Mix's folder (D-020). The app uses ``save_repaired``.
+    ``on_stage`` is told ``Stage.SAVING``.
     """
     output_path = Path(output_path)
     report_path = output_path.with_name(report_name(output_path.stem))
 
     def run() -> SaveResult:
+        (on_stage or _quiet)(Stage.SAVING)
         _refuse_originals(result, output_path)
         warnings = _save_warnings(result, output_path)
         text = result._render(output_path.parent)
@@ -284,13 +314,18 @@ def _same_file(a: Path, b: Path) -> bool:
         return os.path.abspath(a) == os.path.abspath(b)
 
 
-def _repair(show_path: Path, show_id: int, new_mix_path: Path) -> RepairResult:
+def _repair(show_path: Path, show_id: int, new_mix_path: Path,
+            on_stage: StageListener) -> RepairResult:
+    on_stage(Stage.READING_THE_SHOW)
     show_file = load_show_file(show_path)
     show = _chosen_show(show_file, show_id)
     show.raise_if_refused()
+    on_stage(Stage.LOADING_THE_MUSIC)
     old, audio_spans = _old_mix(show)
     new = load_audio(new_mix_path)
+    on_stage(Stage.MATCHING)
     music_map = build_music_map(old, new)
+    on_stage(Stage.PLACING_CUES)
     cues = show.cues
     outcomes = place_cues(cues, audio_spans, music_map)
     audio = _new_audio(new_mix_path, show.audio_cues[0].start_ms, new.length_ms)
