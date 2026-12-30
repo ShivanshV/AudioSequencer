@@ -300,6 +300,7 @@ The visual direction (accent colour, shape, icon style) is picked first by the u
     - Old Mix stretches with no band are grey. Gaps on the New Mix are hatched.
     - Each Flagged Cue is a small marker on the New Mix at its proposed time.
     - Bands and markers carry SVG titles giving their times as hover detail.
+    - Hovering or clicking a "To check" card highlights its marker on the timeline, and hovering a marker highlights its card, with CSS only (`:has()`, `:hover`, `:target`); browsers without `:has()` lose only the highlight (D-085).
     - Repeated music shows as several bands leaving one old span.
   - **Headline wording rules:** counts come from the Repair Result. Each clause is left out or reworded when its count is zero ("Nothing to check.", "No new music to program."). Gap time is summed and rounded to whole minutes, or to seconds under a minute. Wording follows the glossary terms (Moved, Cut, Flagged, Gap, Flagged Track).
   - **Times:** every time above the fold (timeline ticks, Flagged markers, headline, cards and Gap list) is Show time, as on the QLC+ timeline, in m:ss. The Repair Result carries the New Mix's Show-time start so the Report can convert (D-079). The existing millisecond formatting stays in the collapsed tables, each labelled with its time base.
@@ -345,7 +346,7 @@ The visual direction (accent colour, shape, icon style) is picked first by the u
 - Any change to the flow, the matching or the Cue placement (D-059).
 - Accessibility requirements: contrast targets, keyboard focus and shortcuts, colour-independent outcomes, reduced motion (D-077).
 - Cancelling a running Repair (D-075).
-- Interactivity in the Report beyond native collapse and hover titles: no scripts, filtering, sorting, zoom or audio playback.
+- Interactivity in the Report beyond native collapse, hover titles and the CSS-only link between "To check" cards and their timeline markers (D-085): no scripts, filtering, sorting, zoom or audio playback.
 - An in-app timeline editor or review UI (unchanged from the MVP).
 - Custom bundled fonts, a web engine, or a fully branded look that ignores the system appearance (D-060).
 - Translations (English only, D-058).
