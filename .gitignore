@@ -13,3 +13,15 @@ learning/
 .venv/
 build/
 dist/
+# locally installed agent tooling (skills, agents, hooks)
+.agents/
+.codex/
+.impeccable/
+skills-lock.json
+.claude/skills-lock.json
+.claude/skills/*
+!.claude/skills/project-discovery/
+.claude/agents/impeccable-*.md
+.github/agents/
+.github/hooks/
+.github/skills/
