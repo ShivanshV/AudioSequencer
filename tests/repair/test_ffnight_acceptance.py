@@ -147,3 +147,23 @@ def test_the_saved_file_reads_back_with_every_kept_cue_and_its_report(result, sa
     assert len(flagged) == 1 and flagged[0].muted
     assert len(flagged[0].items) == sum(1 + len(o.extra_occurrences) for o in kept
                                         if o.outcome is Outcome.FLAGGED)
+
+
+def test_the_ffnight_report_is_a_to_do_list_with_the_record_folded_away(result, saved):
+    from test_report import read_report
+
+    html, page = read_report(saved.report_path)
+    counts = result.counts
+    cut = counts.cut
+    assert page.headline.startswith(f"{counts.moved} of 85 Cues moved cleanly. "
+                                    f"{counts.cut} were Cut because their music is gone. ")
+    assert f"Check {counts.flagged} Flagged Cues on the Flagged Track in QLC+." in page.headline
+    assert page.headline.endswith(f"{len(result.gaps)} stretches of new music (about 4 min) "
+                                  "have no Cues yet.")  # D-081: FFNight's Gaps add up to 266 s
+    assert len(page.cards) == counts.flagged and all(c["time"] and c["why"] for c in page.cards)
+    assert len(page.gaps) == len(result.gaps)
+    assert page.sections == {f"Music Map {len(result.music_map.segments)}": ["music-map"],
+                             "Every Cue 85": ["cues"], f"Cut Cues {cut}": ["cut"]}
+    assert len(page.tables["cues"]) - 1 == 85 and len(page.tables["cut"]) - 1 == cut
+    assert page.warnings == [] and "FFNight (repaired).qxw" in page.visible
+    assert "<script" not in html.lower()
