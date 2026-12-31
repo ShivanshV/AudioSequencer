@@ -3,9 +3,10 @@ repaired copy straight away beside the New Mix, then shows the counts and warnin
 to open the report and to show the file in Finder or Explorer (D-055).
 
 Thin by design (SPEC "Modules" 4, ADR 0002): every decision, naming the saved copy included, is
-made by the Repair seam, the only part of the package imported here. Matching runs on a worker
-thread so the window stays live. No colour is set by hand except on the low-match banner, so text
-and backgrounds follow the system light or dark appearance.
+made by the Repair seam, the only part of the package imported here besides the design tokens.
+Matching runs on a worker thread so the window stays live. Colours come from one app-wide
+stylesheet built from the design tokens for the system light or dark appearance (gui/theme.py);
+the only colour still set by hand is the low-match banner's, until the Result screen's redesign.
 """
 from __future__ import annotations
 
@@ -14,17 +15,40 @@ import sys
 from pathlib import Path
 from typing import Protocol
 
-from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QEvent, QObject, Qt, QThread, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
-    QProgressBar, QPushButton, QVBoxLayout, QWidget)
+    QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar,
+    QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
-import audiosequencer.repair as repair
+from audiosequencer.gui import icons, theme
+from audiosequencer.gui.dropzone import DropZone, ZoneSpec
 
-SHOW_FILTER = "QLC+ show (*.qxw);;All files (*)"
-AUDIO_FILTER = "Audio (*.wav *.mp3 *.flac *.ogg);;All files (*)"
-HINT = "Choose a show file, a Show that can be repaired, and the New Mix."
+
+class _LazyRepair:
+    """The Repair seam, imported on first use (the first file chosen): it brings in numpy and the
+    engine, which the window does not need to open, so the new look costs no start-up time
+    (SPEC story 11, D-059)."""
+
+    def __getattr__(self, name: str):
+        import audiosequencer.repair as module
+        return getattr(module, name)
+
+
+repair = _LazyRepair()
+
+WINDOW_SIZE = (640, 560)
+MINIMUM_SIZE = (560, 480)
+COLUMN_WIDTH = 480
+LEAD = "Fix a show's timing after its music was re-edited."
+SHOW_ZONE = ZoneSpec(
+    title="Show file", types="QLC+ workspace (.qxw)", icon="show-file",
+    dialog_title="Open the show file", file_filter="QLC+ show (*.qxw);;All files (*)",
+    extensions=(".qxw",), wrong_type="Not a QLC+ show file")
+MIX_ZONE = ZoneSpec(
+    title="New Mix", types="WAV, MP3, FLAC or OGG", icon="new-mix",
+    dialog_title="Open the New Mix", file_filter="Audio (*.wav *.mp3 *.flac *.ogg);;All files (*)",
+    extensions=(".wav", ".mp3", ".flac", ".ogg"), wrong_type="Not a WAV, MP3, FLAC or OGG file")
 UNEXPECTED = "Something unexpected went wrong. Your original files were not changed."
 REVEAL_LABEL = {"darwin": "Show in Finder", "win32": "Show in Explorer"}
 
@@ -37,6 +61,16 @@ def reveal_command(path: Path, platform: str) -> list[str] | None:
     if platform == "win32":
         return ["explorer", f"/select,{path}"]
     return None
+
+
+def why_not_ready(has_show_file: bool, choice: repair.ShowChoice | None, has_new_mix: bool) -> str:
+    """The line beside a disabled Repair button saying what is still missing ("" when ready)."""
+    if not has_show_file:
+        return ("Add a show file to repair." if has_new_mix
+                else "Add a show file and the New Mix to repair.")
+    if choice is None or choice.refusal is not None:
+        return "Choose a Show that can be repaired."
+    return "" if has_new_mix else "Add the New Mix to repair."
 
 
 class Desktop(Protocol):
@@ -56,55 +90,6 @@ class SystemDesktop:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
         else:
             subprocess.Popen(command)  # noqa: S603  (fixed program, our own path)
-
-
-class DropZone(QFrame):
-    """A box that takes one dropped file, with an Open button for the same job."""
-
-    chosen = Signal(Path)
-
-    def __init__(self, title: str, dialog_title: str, file_filter: str, parent=None):
-        super().__init__(parent)
-        self._dialog_title, self._filter = dialog_title, file_filter
-        self.setAcceptDrops(True)
-        self.setFrameShape(QFrame.Shape.StyledPanel)
-        self.setMinimumHeight(90)
-        self._title = QLabel(title)
-        font = self._title.font()
-        font.setBold(True)
-        self._title.setFont(font)
-        self._file = QLabel("Drop a file here, or click Open.")
-        self._file.setWordWrap(True)
-        open_button = QPushButton("Open…")
-        open_button.clicked.connect(self._open)
-        layout = QVBoxLayout(self)
-        layout.addWidget(self._title)
-        layout.addWidget(self._file)
-        layout.addWidget(open_button, alignment=Qt.AlignmentFlag.AlignLeft)
-
-    def show_file(self, path: Path) -> None:
-        self._file.setText(f"{path.name}\n{path.parent}")
-
-    def _open(self) -> None:
-        name, _ = QFileDialog.getOpenFileName(self, self._dialog_title, "", self._filter)
-        if name:
-            self.chosen.emit(Path(name))
-
-    def dragEnterEvent(self, event):  # noqa: N802 (Qt override)
-        if _dropped_file(event) is not None:
-            event.acceptProposedAction()
-
-    def dropEvent(self, event):  # noqa: N802 (Qt override)
-        path = _dropped_file(event)
-        if path is not None:
-            event.acceptProposedAction()
-            self.chosen.emit(path)
-
-
-def _dropped_file(event) -> Path | None:
-    urls = event.mimeData().urls() if event.mimeData().hasUrls() else []
-    local = [Path(u.toLocalFile()) for u in urls if u.isLocalFile()]
-    return local[0] if len(local) == 1 and local[0].is_file() else None
 
 
 class RepairWorker(QObject):
@@ -131,12 +116,28 @@ class RepairWorker(QObject):
             self.failed.emit(UNEXPECTED)
 
 
+class ShowPicker(QComboBox):
+    """The Show picker, styled by the app stylesheet, with the bundled chevron drawn on top
+    (a stylesheet image would need a file per colour scheme)."""
+
+    def paintEvent(self, event):  # noqa: N802 (Qt override)
+        super().paintEvent(event)
+        p = theme.current_palette()
+        chevron = icons.pixmap("chevron", p.muted, 14, self.devicePixelRatioF())
+        painter = QPainter(self)
+        if not self.isEnabled():
+            painter.setOpacity(0.6)
+        painter.drawPixmap(self.width() - 14 - 12, (self.height() - 14) // 2, chevron)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, desktop: Desktop | None = None):
         super().__init__()
+        self._theme = theme.install(QApplication.instance())
         self._desktop = desktop or SystemDesktop()
-        self.setWindowTitle("AudioSequencer: repair a show for a new mix")
-        self.resize(900, 700)
+        self.setWindowTitle("AudioSequencer")
+        self.resize(*WINDOW_SIZE)
+        self.setMinimumSize(*MINIMUM_SIZE)
         self._show_path: Path | None = None
         self._new_mix_path: Path | None = None
         self._shows: tuple[repair.ShowChoice, ...] = ()
@@ -144,25 +145,41 @@ class MainWindow(QMainWindow):
         self._thread: QThread | None = None
         self._worker: RepairWorker | None = None
 
-        self._show_zone = DropZone("1. Show file (.qxw)", "Open the show file", SHOW_FILTER)
-        self._mix_zone = DropZone("2. New Mix (audio)", "Open the New Mix", AUDIO_FILTER)
+        self._lead = QLabel(LEAD)
+        self._lead.setObjectName("lead")
+        self._lead.setWordWrap(True)
+        self._show_zone = DropZone(SHOW_ZONE)
+        self._mix_zone = DropZone(MIX_ZONE)
         self._show_zone.chosen.connect(self.choose_show_file)
         self._mix_zone.chosen.connect(self.choose_new_mix)
 
-        self._picker = QComboBox()
+        picker_label = QLabel("Show")
+        picker_label.setObjectName("fieldLabel")
+        self._picker = ShowPicker()
+        self._picker.setObjectName("picker")
+        self._picker.setPlaceholderText("Choose a show file first")
         self._picker.setEnabled(False)
         self._picker.currentIndexChanged.connect(self._show_changed)
+        picker_label.setBuddy(self._picker)
         self._picker_note = QLabel()
+        self._picker_note.setObjectName("pickerNote")
         self._picker_note.setWordWrap(True)
 
         self._repair_button = QPushButton("Repair")
+        self._repair_button.setProperty("primary", True)
+        self._repair_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self._repair_button.clicked.connect(self._start_repair)
+        self._why = QLabel()
+        self._why.setObjectName("why")
+        self._why.setWordWrap(True)
         self._progress = QProgressBar()
         self._progress.setRange(0, 0)  # busy: stages are named, never measured
         self._progress.setVisible(False)
         self._status = QLabel()
         self._status.setWordWrap(True)
 
+        # The Running and Result screens are redesigned in #30; until then they sit under the
+        # inputs as before, shown only once there is something in them.
         self._banner = QLabel()
         self._banner.setWordWrap(True)
         self._banner.setStyleSheet("background: #ffe08a; color: #222; font-weight: bold; "
@@ -179,31 +196,64 @@ class MainWindow(QMainWindow):
         self._reveal_button.clicked.connect(self._reveal)
 
         zones = QHBoxLayout()
+        zones.setSpacing(14)
         zones.addWidget(self._show_zone)
         zones.addWidget(self._mix_zone)
-        picker_row = QHBoxLayout()
-        picker_row.addWidget(QLabel("3. Show to repair:"))
-        picker_row.addWidget(self._picker, stretch=1)
-        repair_row = QHBoxLayout()
-        repair_row.addWidget(self._repair_button)
-        repair_row.addWidget(self._progress, stretch=1)
-        layout = QVBoxLayout()
-        layout.addLayout(zones)
-        layout.addLayout(picker_row)
-        layout.addWidget(self._picker_note)
-        layout.addLayout(repair_row)
-        layout.addWidget(self._status)
-        layout.addWidget(self._banner)
-        layout.addWidget(self._result_view, stretch=1)
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
+        actions.addWidget(self._repair_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        actions.addWidget(self._why, stretch=1)
+        actions.addWidget(self._progress, stretch=1)
         result_buttons = QHBoxLayout()
-        result_buttons.addStretch(1)
         result_buttons.addWidget(self._open_report_button)
         result_buttons.addWidget(self._reveal_button)
-        layout.addLayout(result_buttons)
-        central = QWidget()
-        central.setLayout(layout)
-        self.setCentralWidget(central)
+        result_buttons.addStretch(1)
+        self._result_row = QWidget()
+        self._result_row.setLayout(result_buttons)
+        result_buttons.setContentsMargins(0, 0, 0, 0)
+
+        column = QWidget()
+        column.setObjectName("column")
+        column.setMaximumWidth(COLUMN_WIDTH)
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 36, 0, 24)
+        layout.setSpacing(0)
+        layout.addWidget(self._lead)
+        layout.addSpacing(22)
+        layout.addLayout(zones)
+        layout.addSpacing(22)
+        layout.addWidget(picker_label)
+        layout.addSpacing(6)
+        layout.addWidget(self._picker)
+        layout.addSpacing(6)
+        layout.addWidget(self._picker_note)
+        layout.addSpacing(18)
+        layout.addLayout(actions)
+        for widget in (self._status, self._banner, self._result_view, self._result_row):
+            layout.addSpacing(12)
+            layout.addWidget(widget)
+        layout.addStretch(1)
+
+        centred = QWidget()
+        centred.setObjectName("column")
+        row = QHBoxLayout(centred)
+        row.setContentsMargins(32, 0, 32, 0)
+        row.addStretch(1)
+        row.addWidget(column, stretch=100)
+        row.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.viewport().setAutoFillBackground(False)
+        scroll.setWidget(centred)
+        self.setCentralWidget(scroll)
         self._update_controls()
+
+    def event(self, event):  # noqa: D102  (Qt override)
+        if event.type() == QEvent.Type.ApplicationPaletteChange and hasattr(self, "_theme"):
+            self._theme.refresh()  # platforms that report the scheme only through the palette
+        return super().event(event)
 
     # Choosing inputs ------------------------------------------------------------------------
 
@@ -212,23 +262,35 @@ class MainWindow(QMainWindow):
         try:
             loaded = repair.load(path)
         except repair.Refusal as refusal:
-            self._tell("The show file could not be used", refusal.message)
+            # Shown on the card, where the problem was caused (D-066). The card no longer shows the
+            # earlier file, so its Shows go too.
+            self._show_path, self._shows = None, ()
+            self._show_zone.show_refusal(Path(path), refusal.message)
+            self._fill_picker()
+            self._clear_result()
+            self._update_controls()
             return
         self._show_path, self._shows = loaded.path, loaded.shows
         self._show_zone.show_file(loaded.path)
+        self._fill_picker()
+        self._clear_result()
+        self._update_controls()
+
+    def _fill_picker(self) -> None:
         self._picker.blockSignals(True)
         self._picker.clear()
         for choice in self._shows:
             cues = "1 Cue" if choice.cue_count == 1 else f"{choice.cue_count} Cues"
-            label = f"{choice.name} ({cues})"
+            label = f"{choice.name} · {cues}"
             if choice.refusal is not None:
-                label += " (cannot be repaired)"
+                label += " · cannot be repaired"
             self._picker.addItem(label, choice.function_id)
+            if choice.refusal is not None:
+                self._picker.setItemData(self._picker.count() - 1, choice.refusal.message,
+                                         Qt.ItemDataRole.ToolTipRole)
         first_ok = next((i for i, c in enumerate(self._shows) if c.refusal is None), 0)
-        self._picker.setCurrentIndex(first_ok)
+        self._picker.setCurrentIndex(first_ok if self._shows else -1)
         self._picker.blockSignals(False)
-        self._clear_result()
-        self._update_controls()
 
     @Slot(Path)
     def choose_new_mix(self, path: Path) -> None:
@@ -254,23 +316,24 @@ class MainWindow(QMainWindow):
         choice = self._chosen_show()
         busy = self._busy()
         self._picker.setEnabled(bool(self._shows) and not busy)
-        if not self._shows:
-            self._picker_note.setText("Load a show file to list its Shows.")
-        elif choice is not None and choice.refusal is not None:
+        if choice is not None and choice.refusal is not None:
             self._picker_note.setText(f"This Show cannot be repaired: {choice.refusal.message}")
         else:
             self._picker_note.setText("")
+        self._picker_note.setVisible(bool(self._picker_note.text()))
         ready = (choice is not None and choice.refusal is None and self._new_mix_path is not None)
         self._repair_button.setEnabled(ready and not busy)
         self._show_zone.setEnabled(not busy)
         self._mix_zone.setEnabled(not busy)
-        self._open_report_button.setEnabled(self._saved is not None and not busy)
-        self._reveal_button.setEnabled(self._saved is not None and not busy)
-        if not busy and self._saved is None:
-            if not ready and self._status.text() in ("", HINT):
-                self._status.setText(HINT)
-            elif ready and self._status.text() == HINT:
-                self._status.setText("")
+        self._why.setText("" if busy else why_not_ready(
+            self._show_path is not None, choice, self._new_mix_path is not None))
+        self._why.setVisible(bool(self._why.text()))
+        has_result = self._saved is not None
+        self._open_report_button.setEnabled(has_result and not busy)
+        self._reveal_button.setEnabled(has_result and not busy)
+        self._result_row.setVisible(has_result)
+        self._result_view.setVisible(bool(self._result_view.text()))
+        self._status.setVisible(bool(self._status.text()))
 
     # Repair ---------------------------------------------------------------------------------
 

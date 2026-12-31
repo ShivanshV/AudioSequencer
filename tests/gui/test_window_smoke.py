@@ -1,5 +1,6 @@
-"""The window, headless: it builds, follows the system light or dark palette, and Repair saves
-the repaired copy straight away (D-055). The look itself is still checked by hand (SPEC "Testing")."""
+"""The window, headless: it builds, is styled from the design tokens for the system light or dark
+scheme, and Repair saves the repaired copy straight away (D-055). The look itself is still checked
+by hand (SPEC "Testing")."""
 import os
 import shutil
 import sys
@@ -21,6 +22,8 @@ from test_repair_single_audio_cue import (  # noqa: E402,F401  (fixtures)
 
 from test_repair_flagged_and_save_safety import CROSSING, add_to_lights  # noqa: E402
 
+import audiosequencer.tokens as tokens  # noqa: E402
+from audiosequencer.gui import theme  # noqa: E402
 from audiosequencer.gui.app import MainWindow, reveal_command  # noqa: E402
 
 FIXTURES = Path(__file__).parent.parent / "showformat" / "fixtures"
@@ -76,10 +79,14 @@ def test_main_window_builds_and_closes():
     assert window.close()
 
 
-def assert_follows_palette(window: MainWindow, expected: QPalette) -> None:
-    """No colour is set by hand anywhere but the yellow low-match banner: no style sheet, no
-    coloured rich text (the old summary's ``color: #222`` was unreadable on a dark base)."""
-    assert window.styleSheet() == "" and app().styleSheet() == ""
+def assert_follows_palette(window: MainWindow, scheme: str) -> None:
+    """Colours come from one app-wide stylesheet built from the design tokens for the system's
+    scheme (M5, D-084). No widget sets its own colours except the low-match banner (restyled with
+    the Result screen, #30), and no rich text carries colour (the old summary's ``color: #222``
+    was unreadable on a dark base)."""
+    p = tokens.palette(scheme)
+    assert app().styleSheet() == theme.stylesheet(p)
+    assert window.styleSheet() == ""
     for w in window.findChildren(QWidget):
         if w is window._banner:
             continue
@@ -88,28 +95,29 @@ def assert_follows_palette(window: MainWindow, expected: QPalette) -> None:
             assert "color" not in w.toHtml().lower(), w
         if isinstance(w, QLabel):
             assert "color" not in w.text().lower(), w.text()
-            assert w.palette().color(w.foregroundRole()) == \
-                expected.color(QPalette.ColorRole.WindowText)
+    assert window._lead.palette().color(QPalette.ColorRole.WindowText) == QColor(p.text)
 
 
 @pytest.fixture(params=[False, True], ids=["light", "dark"])
-def system_palette(request):
+def system_scheme(request):
+    """A system palette in light or dark; offscreen Qt reports no colour scheme, so the theme
+    reads it off the palette."""
     original = app().palette()
     app().setPalette(palette(request.param))
-    yield palette(request.param)
+    yield "dark" if request.param else "light"
     app().setPalette(original)
 
 
-def test_text_and_backgrounds_follow_the_system_palette(system_palette):
+def test_text_and_backgrounds_follow_the_system_palette(system_scheme):
     window = MainWindow()
     window.show()
     app().processEvents()
-    assert_follows_palette(window, system_palette)
+    assert_follows_palette(window, system_scheme)
     window.close()
 
 
 def test_repair_saves_the_copy_beside_the_new_mix_and_offers_the_report_and_the_folder(
-        folder, monkeypatch, system_palette):
+        folder, monkeypatch, system_scheme):
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         lambda *a, **k: pytest.fail("Repair must not ask where to save"))
     desktop = FakeDesktop()
@@ -130,7 +138,7 @@ def test_repair_saves_the_copy_beside_the_new_mix_and_offers_the_report_and_the_
     window._open_report_button.click()
     window._reveal_button.click()
     assert desktop.opened == [report] and desktop.revealed == [saved]
-    assert_follows_palette(window, system_palette)
+    assert_follows_palette(window, system_scheme)
 
     window._repair_button.click()  # a second Repair never overwrites the first copy
     wait_for_repair(window)

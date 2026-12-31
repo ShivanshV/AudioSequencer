@@ -133,3 +133,12 @@ def test_files_no_window_here_needs_are_left_out(bundle):
                      if p.name == "opengl32sw.dll" or p.suffix == ".qm"
                      or p.name in ("scipy", "scipy.libs"))
     assert shipped == []
+
+
+def test_the_window_icons_and_the_svg_plugin_are_shipped(bundle):
+    """The window's SVG icons are read beside the gui package and drawn by Qt's SVG image plugin
+    (M5 #28); the QtSvg Python module itself stays out."""
+    names = {p.name for p in bundle.rglob("*")}
+    icons = {p.name for p in bundle.rglob("*.svg") if p.parent.name == "icons"}
+    assert {"check.svg", "chevron.svg", "new-mix.svg", "refused.svg", "show-file.svg"} <= icons
+    assert names & {"libqsvg.dylib", "qsvg.dll", "libqsvg.so"}, "Qt's SVG image plugin is missing"

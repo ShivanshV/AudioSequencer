@@ -15,6 +15,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"audiosequencer.gui" = ["icons/*.svg"]
+
 # One test command, from the repo root of any checkout or worktree:
 #   python -m pytest
 # `pythonpath` makes `src/` and `tests/` importable without installing the package.
