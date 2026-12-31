@@ -21,6 +21,8 @@ EXCLUDES = [
 a = Analysis(
     [str(REPO / "packaging" / "launcher.py")],
     pathex=[str(REPO / "src")],
+    # the window's small SVG icons, read beside the gui package (gui/icons.py)
+    datas=[(str(REPO / "src" / "audiosequencer" / "gui" / "icons"), "audiosequencer/gui/icons")],
     excludes=EXCLUDES,
     noarchive=False,
 )
