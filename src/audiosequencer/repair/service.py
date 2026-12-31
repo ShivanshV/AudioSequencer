@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import TypeVar
@@ -120,6 +121,8 @@ class RepairResult:
 
     ``repaired_text`` is the repaired show as saved next to the New Mix (D-055); ``save`` writes it with the New Mix path relative to wherever it is saved (D-020).
     ``coverage_percent`` is the share of the Old Mix found in the New Mix.
+    ``new_mix_start_ms`` is where the New Mix starts in Show time (where the first Audio Cue
+    started), so New Mix times (``music_map``, ``gaps``) + ``new_mix_start_ms`` = Show time (D-079).
     """
 
     show_path: Path
@@ -128,6 +131,7 @@ class RepairResult:
     new_mix_path: Path
     old_mix_paths: tuple[Path, ...]
     new_mix_length_ms: float
+    new_mix_start_ms: float
     cues: tuple[RepairedCue, ...]
     music_map: MusicMap
     gaps: tuple[Gap, ...]
@@ -196,14 +200,16 @@ MAX_NUMBERED_NAMES = 10_000
 """How many ``(repaired N)`` names ``save_repaired`` tries before giving up."""
 
 
-def save_repaired(result: RepairResult, on_stage: StageListener | None = None) -> SaveResult:
+def save_repaired(result: RepairResult, on_stage: StageListener | None = None,
+                  now: datetime | None = None) -> SaveResult:
     """Save the repaired copy straight away (D-055): ``<show file> (repaired).qxw`` in the New
     Mix's folder, so the relative audio path works (D-020), with ``<name> - report.html`` beside
     it.
 
     When either name is taken it tries ``(repaired 2)``, ``(repaired 3)``… Both files are made
     with exclusive create, so nothing that exists, the originals included (D-032), is ever
-    overwritten, even by two saves at once. ``on_stage`` is told ``Stage.SAVING``.
+    overwritten, even by two saves at once. ``on_stage`` is told ``Stage.SAVING``. ``now`` is the
+    time of the Repair the report gives (D-082); by default, the time of saving.
     """
     folder, stem = result.new_mix_path.parent, result.show_path.stem
 
@@ -223,7 +229,7 @@ def save_repaired(result: RepairResult, on_stage: StageListener | None = None) -
             except OSError:
                 claimed = None
             if claimed:
-                return _write(result, output_path, report_path)
+                return _write(result, output_path, report_path, now or datetime.now())
             try:  # the report name is taken, or cannot be made: give the show name back
                 output_path.unlink(missing_ok=True)
             except OSError:
@@ -243,13 +249,14 @@ def _claim(path: Path) -> bool:
     return True
 
 
-def _write(result: RepairResult, output_path: Path, report_path: Path) -> SaveResult:
+def _write(result: RepairResult, output_path: Path, report_path: Path,
+           now: datetime) -> SaveResult:
     """Fill the two files just claimed; on failure remove them, so no half-saved copy is left."""
     try:
         _refuse_originals(result, output_path)
         warnings = _save_warnings(result, output_path)
         output_path.write_bytes(result._render(output_path.parent).encode("utf-8"))
-        report_path.write_bytes(render_report(result, warnings).encode("utf-8"))
+        report_path.write_bytes(_report(result, warnings, output_path, now))
     except BaseException:
         for path in (output_path, report_path):
             path.unlink(missing_ok=True)
@@ -263,12 +270,12 @@ def _cannot_save(folder: Path) -> SaveFailed:
 
 
 def save(result: RepairResult, output_path: str | Path,
-         on_stage: StageListener | None = None) -> SaveResult:
+         on_stage: StageListener | None = None, now: datetime | None = None) -> SaveResult:
     """Write the repaired show to ``output_path`` and the report beside it (D-034).
 
     Refuses to write over the original show, the Old Mix or the New Mix (D-032), and warns
     when ``output_path`` is not in the New Mix's folder (D-020). The app uses ``save_repaired``.
-    ``on_stage`` is told ``Stage.SAVING``.
+    ``on_stage`` is told ``Stage.SAVING``. ``now`` is as for ``save_repaired``.
     """
     output_path = Path(output_path)
     report_path = output_path.with_name(report_name(output_path.stem))
@@ -280,12 +287,18 @@ def save(result: RepairResult, output_path: str | Path,
         text = result._render(output_path.parent)
         try:
             output_path.write_bytes(text.encode("utf-8"))
-            report_path.write_bytes(render_report(result, warnings).encode("utf-8"))
+            report_path.write_bytes(_report(result, warnings, output_path, now or datetime.now()))
         except OSError:
             raise SaveFailed(f"The repaired show could not be saved to {output_path}. Check "
                              "that the folder exists and you can write to it.") from None
         return SaveResult(output_path, warnings, report_path)
     return _plainly("saving the repaired show", SaveFailed, run)
+
+
+def _report(result: RepairResult, warnings: tuple[RepairWarning, ...], output_path: Path,
+            now: datetime) -> bytes:
+    return render_report(result, warnings, saved_as=output_path.name,
+                         repaired_at=now).encode("utf-8")
 
 
 def _refuse_originals(result: RepairResult, output_path: Path) -> None:
@@ -328,7 +341,8 @@ def _repair(show_path: Path, show_id: int, new_mix_path: Path,
     on_stage(Stage.PLACING_CUES)
     cues = show.cues
     outcomes = place_cues(cues, audio_spans, music_map)
-    audio = _new_audio(new_mix_path, show.audio_cues[0].start_ms, new.length_ms)
+    new_mix_start_ms = show.audio_cues[0].start_ms  # the New Mix plays where the Old Mix began
+    audio = _new_audio(new_mix_path, new_mix_start_ms, new.length_ms)
     repaired = _repaired_cues(show, outcomes)
 
     def render(output_dir: Path) -> str:
@@ -338,7 +352,7 @@ def _repair(show_path: Path, show_id: int, new_mix_path: Path,
     return RepairResult(
         show_path=show_path, show_id=show_id, show_name=show.name, new_mix_path=new_mix_path,
         old_mix_paths=tuple(a.path for a in show.audio_cues),
-        new_mix_length_ms=new.length_ms, cues=repaired,
+        new_mix_length_ms=new.length_ms, new_mix_start_ms=new_mix_start_ms, cues=repaired,
         music_map=music_map, gaps=music_map.gaps,
         coverage_percent=100.0 * music_map.fraction_found,
         warnings=_warnings(show, outcomes, repaired, music_map),
