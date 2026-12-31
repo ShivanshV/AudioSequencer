@@ -303,3 +303,13 @@ Built locally on an Apple Silicon Mac from a fresh environment with `packaging/r
 - **Tests:** `tests/packaging/` checks against a real build: size, Qt shipped as separate libraries (LGPL, ADR 0002), no unused Qt parts, no library needing macOS newer than 15, a repair that lands the Cues where expected, and that the window opens.
 - **After dropping scipy, software OpenGL and Qt translations (D-058):** the macOS `.app` is 78 MB and the `.dmg` 35 MB. The first Windows CI build was 194.9 MB unpacked (its zip passed); after the trims, the Windows build passes every packaging test in CI (run 52179505860), including the under-150 MB unpacked check, and its `.zip` is 38 MiB. The macOS `.dmg` built in CI is 32 MiB.
 - **Not yet verified:** the Windows build's final size, the workflow's first run, and the by-hand checks on clean machines (#21). Whether to ship PyInstaller builds or fall back to Tauri is decided in #22.
+
+### Opening a .qxw in QLC+ from the app (2026-12-30, researcher)
+Asked for the "Open in QLC+" idea from the M5 design critique. Read from QLC+ master (b31d589); not yet run on a real install.
+- **File type:** QLC+ claims `.qxw` on all three systems: macOS `CFBundleDocumentTypes` in `platforms/macos/Info.plist` and `Info.plist.qmlui`; Windows installers write `.qxw` → `qlcplus.exe --open "%1"` (v5: an optional, ticked-by-default installer section, added 2025-11-04); Linux MIME type `application/x-qlc-workspace` with `Exec=qlcplus --open %f`.
+- **No single-instance logic** anywhere (no QLocalServer or SingleApplication).
+- **Windows and Linux:** opening a file starts a second QLC+ process that loads it; the running one and its unsaved work are untouched (likely contention for DMX and audio devices).
+- **macOS, 4.x:** no `QFileOpenEvent` handling, so a Finder open is dropped (empty workspace, or a running QLC+ just comes forward).
+- **macOS, 5.3.0+:** `qmlui/app.cpp` handles `QEvent::FileOpen` by calling `loadWorkspace()`, which calls `clearDocument()` without checking for unsaved changes (only Quit checks). Added in commit 11d7fb8f (2026-09-13), after 5.2.2. **A running QLC+ 5.3.x silently loses its unsaved workspace.** The user's show machine is a Mac on 5.3.1.
+- Sources: https://github.com/mcallegari/qlcplus (files above), https://forum.qlcplus.org/viewtopic.php?p=67645, https://forum.qlcplus.org/viewtopic.php?p=61446
+- **Confirmed by the user (2026-12-30, QLC+ 5.3.1, macOS):** File › Open inside QLC+ asks to save unsaved changes; opening a file from Finder skips the prompt and the unsaved changes are lost. Led to D-083.
