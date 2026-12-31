@@ -65,6 +65,38 @@ QPushButton:focus {{ border-color: {p.accent_line}; }}
 QPushButton[primary="true"] {{ background: {p.accent}; color: {p.on_accent}; border-color: {rgba(p.accent_line, 0.7)}; }}
 QPushButton[primary="true"]:hover {{ border-color: {p.accent_line}; }}
 QPushButton:disabled, QPushButton[primary="true"]:disabled {{ background: transparent; color: {p.muted}; border-color: {p.line}; }}
+QPushButton#repairAnother {{
+    background: transparent; border: none; padding: 7px 0; font-weight: 400; color: {p.muted};
+    text-decoration: underline;
+}}
+QPushButton#repairAnother:hover, QPushButton#repairAnother:focus {{ color: {p.text}; }}
+
+QLabel#stageName {{ font-weight: 600; }}
+QLabel#stageCount {{ font-size: {TYPE["small"]}px; color: {p.muted}; }}
+
+QFrame#problem {{ background: {p.error_bg}; border: none; border-radius: {R}px; }}
+QLabel#problemTitle {{ font-weight: 600; color: {p.error}; }}
+QLabel#problemMessage {{ color: {p.text}; }}
+
+QLabel#showName {{ font-size: {TYPE["show"]}px; font-weight: 700; }}
+QLabel#savedLine {{ color: {p.muted}; }}
+QLabel[role="count"] {{ font-size: {TYPE["count"]}px; font-weight: 700; }}
+QLabel#countMoved {{ color: {p.moved}; }}
+QLabel#countCut {{ color: {p.cut}; }}
+QLabel#countFlagged {{ color: {p.flagged}; }}
+QLabel[role="countLabel"] {{ font-weight: 600; color: {p.muted}; }}
+QLabel#safe {{ font-size: {TYPE["small"]}px; color: {p.muted}; }}
+
+QScrollArea#warnings {{ background: {p.warning_bg}; border: none; border-radius: {R}px; }}
+QScrollArea#warnings:focus {{ border: 1px solid {p.accent_line}; }}
+QWidget#warningsBody {{ background: transparent; }}
+QLabel[role="warningText"] {{ color: {p.text}; }}
+QLabel[role="warningText"][lowMatch="true"] {{ font-weight: 600; }}
+QFrame[role="warningRule"] {{ background: {rgba(p.warning, 0.25)}; border: none; }}
+QScrollArea#warnings QScrollBar:vertical {{ background: transparent; width: 8px; margin: 4px 2px 4px 0; }}
+QScrollArea#warnings QScrollBar::handle:vertical {{ background: {rgba(p.warning, 0.35)}; border-radius: 3px; min-height: 24px; }}
+QScrollArea#warnings QScrollBar::add-line:vertical, QScrollArea#warnings QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollArea#warnings QScrollBar::add-page:vertical, QScrollArea#warnings QScrollBar::sub-page:vertical {{ background: none; }}
 """
 
 

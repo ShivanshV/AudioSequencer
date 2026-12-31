@@ -11,7 +11,7 @@ from pathlib import Path
 from PySide6.QtGui import QPixmap
 
 ICON_DIR = Path(__file__).parent / "icons"
-NAMES = ("check", "chevron", "new-mix", "refused", "show-file")
+NAMES = ("check", "chevron", "new-mix", "refused", "show-file", "warning")
 
 
 @lru_cache(maxsize=64)
