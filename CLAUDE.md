@@ -4,7 +4,7 @@ Companion tool that repairs a cue timeline after its music is re-edited. Baselin
 
 ## Rules
 - No application code until `docs/SPEC.md` is approved by the user. Spikes in `spikes/` are the only exception, and spike code must never be reused as production code.
-- Only the main session talks to the user and edits `docs/`. Subagents (`researcher`, `critic`) report back; `critic` never edits files.
+- Only the main session talks to the user and edits `docs/`. Subagents (`researcher`, `critic`, `redundancy-auditor`) report back; `critic` and `redundancy-auditor` never edit files.
 - Make small, reversible decisions yourself and record them in `docs/DECISIONS.md`. Ask the user about costly or hard-to-reverse ones, and run those past `critic` first.
 - Don't ask the user what can be looked up; use `researcher`.
 - Never modify a user's original show file or audio; work on copies.
