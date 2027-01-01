@@ -109,7 +109,8 @@ def test_built_app_repairs_a_show_without_python(bundle, folder):
     assert run.returncode == 0, run.stderr
     saved = new_mix(folder).parent / "Show (repaired).qxw"
     assert saved.is_file(), run.stdout
-    assert (new_mix(folder).parent / "Show (repaired) - report.html").is_file()
+    report = new_mix(folder).parent / "Show (repaired) - report.html"
+    assert "<header><svg" in report.read_text(encoding="utf-8")  # the app icon, read in the build
     written = lights(saved)
     assert [f for f, _, _ in written] == [f for f, _ in EXPECTED_LIGHTS]
     assert all(abs(s - e) <= 50.0 for (_, s, _), (_, e) in zip(written, EXPECTED_LIGHTS)), written
@@ -142,3 +143,17 @@ def test_the_window_icons_and_the_svg_plugin_are_shipped(bundle):
     icons = {p.name for p in bundle.rglob("*.svg") if p.parent.name == "icons"}
     assert {"check.svg", "chevron.svg", "new-mix.svg", "refused.svg", "show-file.svg"} <= icons
     assert names & {"libqsvg.dylib", "qsvg.dll", "libqsvg.so"}, "Qt's SVG image plugin is missing"
+
+
+def test_the_app_icon_is_in_the_build(bundle):
+    """The app icon drawing (window icon, Report header) is shipped; on macOS the bundle also
+    carries the .icns that Finder and the Dock show (M5 #31). The Windows .exe icon resource and
+    the look in the Dock and taskbar are checked by hand."""
+    assert any(p.name == "app-icon.svg" and p.parent.name == "audiosequencer"
+               for p in bundle.rglob("app-icon.svg"))
+    if bundle.suffix == ".app":
+        import plistlib
+        plist = plistlib.loads((bundle / "Contents" / "Info.plist").read_bytes())
+        icon = bundle / "Contents" / "Resources" / plist["CFBundleIconFile"]
+        icon = icon if icon.suffix else icon.with_suffix(".icns")
+        assert icon.is_file() and icon.read_bytes()[:4] == b"icns"

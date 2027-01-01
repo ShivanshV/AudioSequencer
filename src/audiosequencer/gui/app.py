@@ -482,6 +482,7 @@ def _plain_excepthook(exc_type, exc, tb) -> None:
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("AudioSequencer")
+    app.setWindowIcon(icons.app_icon())  # the builds also carry it as .icns / .ico (#31)
     sys.excepthook = _plain_excepthook
     window = MainWindow()
     window.show()

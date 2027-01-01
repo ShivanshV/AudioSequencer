@@ -4,6 +4,9 @@ import sys
 from pathlib import Path
 
 REPO = Path(SPECPATH).parent
+# the app icon, made from src/audiosequencer/app-icon.svg by packaging/make_icons.py (M5 #31)
+ICON = REPO / "packaging" / "icon" / ("AudioSequencer.icns" if sys.platform == "darwin"
+                                      else "AudioSequencer.ico")
 
 # Qt modules and other packages the app never imports; left out to stay well under 150 MB.
 EXCLUDES = [
@@ -21,8 +24,10 @@ EXCLUDES = [
 a = Analysis(
     [str(REPO / "packaging" / "launcher.py")],
     pathex=[str(REPO / "src")],
-    # the window's small SVG icons, read beside the gui package (gui/icons.py)
-    datas=[(str(REPO / "src" / "audiosequencer" / "gui" / "icons"), "audiosequencer/gui/icons")],
+    # the window's small SVG icons, read beside the gui package (gui/icons.py), and the app icon
+    # drawing the window icon and the Report header are made from
+    datas=[(str(REPO / "src" / "audiosequencer" / "gui" / "icons"), "audiosequencer/gui/icons"),
+           (str(REPO / "src" / "audiosequencer" / "app-icon.svg"), "audiosequencer")],
     excludes=EXCLUDES,
     noarchive=False,
 )
@@ -55,6 +60,7 @@ exe = EXE(
     upx=False,
     target_arch="arm64" if sys.platform == "darwin" else None,
     codesign_identity=None,
+    icon=str(ICON) if sys.platform == "win32" else None,  # the .exe's icon in Explorer, taskbar
 )
 coll = COLLECT(exe, a.binaries, a.datas, upx=False, name="AudioSequencer")
 
@@ -63,6 +69,7 @@ if sys.platform == "darwin":
         coll,
         name="AudioSequencer.app",
         bundle_identifier="io.github.shivanshv.audiosequencer",
+        icon=str(ICON),  # Contents/Resources/AudioSequencer.icns: Finder and Dock
         info_plist={
             "CFBundleShortVersionString": "0.0.0",
             "LSMinimumSystemVersion": "15.0",

@@ -16,6 +16,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"audiosequencer" = ["app-icon.svg"]
 "audiosequencer.gui" = ["icons/*.svg"]
 
 # One test command, from the repo root of any checkout or worktree:
