@@ -494,8 +494,10 @@ def main() -> int:
 def leave_if_busy(window: MainWindow, code: int) -> None:
     """Closing the window during a Repair stops it (D-075): end the process at once rather than
     let Qt abort on a still-running thread, which shows a crash report. A Repair writes nothing
-    until its last stage, and the save itself never overwrites anything (D-032)."""
+    until its last stage, and a save still in progress is taken back first, so closing never
+    leaves a half-made copy or report (and the save never overwrites anything, D-032)."""
     if window._busy():
+        repair.abandon_saves()
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(code)

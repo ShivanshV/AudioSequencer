@@ -295,15 +295,17 @@ def test_closing_the_window_during_a_repair_ends_the_app_without_a_crash(window,
     """D-075: closing stops the Repair. Qt would abort on the still-running thread (a crash
     report on macOS), so the app ends the process itself; when idle it exits normally."""
     import audiosequencer.gui.app as gui_app
-    exits = []
+    exits, abandoned = [], []
     monkeypatch.setattr(gui_app.os, "_exit", exits.append)
+    monkeypatch.setattr(repair, "abandon_saves", lambda: abandoned.append(True))
     gui_app.leave_if_busy(window, 0)
-    assert exits == []
+    assert exits == [] and abandoned == []
     gate = stand_in(monkeypatch, result=fake_result(files), hold_at=repair.Stage.MATCHING)
     window._repair_button.click()
     pump_until(lambda: window._stage_line.name.text() == "Matching old to new…")
     window.close()
     gui_app.leave_if_busy(window, 0)
+    assert abandoned == [True]  # a save in progress leaves nothing behind
     assert exits == [0]
     gate.set()
     wait_until_idle(window)
