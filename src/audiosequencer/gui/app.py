@@ -225,17 +225,10 @@ class MainWindow(QMainWindow):
         layout.addStretch(1)
         self._inputs_layout = layout
 
-        # Result ---------------------------------------------------------------------------------
-        self._result = ResultScreen()
-        self._result.open_report.connect(self._open_report)
-        self._result.reveal.connect(self._reveal)
-        self._result.repair_another.connect(self.repair_another)
-        self._open_report_button = self._result.open_report_button
-        self._reveal_button = self._result.reveal_button
-
+        # The Result screen is built on first use (_result), so it costs no start-up time.
+        self._result_screen: ResultScreen | None = None
         self._screens = QStackedWidget()
         self._screens.addWidget(inputs)
-        self._screens.addWidget(self._result)
         self._inputs_screen = inputs
 
         column = QWidget()
@@ -271,9 +264,28 @@ class MainWindow(QMainWindow):
 
     def screen_name(self) -> str:
         """"inputs", "running" or "result" (SPEC M5 "GUI")."""
-        if self._screens.currentWidget() is self._result:
+        if self._result_screen is not None and self._screens.currentWidget() is self._result_screen:
             return "result"
         return "running" if self._busy() else "inputs"
+
+    @property
+    def _result(self) -> ResultScreen:
+        if self._result_screen is None:
+            screen = ResultScreen()
+            screen.open_report.connect(self._open_report)
+            screen.reveal.connect(self._reveal)
+            screen.repair_another.connect(self.repair_another)
+            self._screens.addWidget(screen)
+            self._result_screen = screen
+        return self._result_screen
+
+    @property
+    def _open_report_button(self) -> QPushButton:
+        return self._result.open_report_button
+
+    @property
+    def _reveal_button(self) -> QPushButton:
+        return self._result.reveal_button
 
     # Choosing inputs ------------------------------------------------------------------------
 
@@ -355,8 +367,9 @@ class MainWindow(QMainWindow):
         self._why.setVisible(bool(self._why.text()))
         self._set_problem_visible(not self._problem.isHidden() and not busy)
         has_result = self._saved is not None
-        self._open_report_button.setEnabled(has_result)
-        self._reveal_button.setEnabled(has_result)
+        if self._result_screen is not None:
+            self._open_report_button.setEnabled(has_result)
+            self._reveal_button.setEnabled(has_result)
         self._screens.setCurrentWidget(self._result if has_result else self._inputs_screen)
 
     def _set_problem_visible(self, visible: bool) -> None:
