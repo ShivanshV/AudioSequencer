@@ -23,7 +23,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import fields
 from datetime import datetime
+from functools import lru_cache
 from html import escape
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from audiosequencer import tokens
@@ -84,9 +86,17 @@ def render_report(result: RepairResult, save_warnings: Sequence[RepairWarning] =
 
 # ---- placeholders filled by later tickets -----------------------------------------------------
 
+APP_ICON = Path(__file__).resolve().parent.parent / "app-icon.svg"
+"""The app icon's source drawing, also the window icon and the builds' .icns and .ico (#31)."""
+
+
+@lru_cache(maxsize=1)
 def _icon() -> str:
-    """The app icon in the header (D-072). Placeholder until #31 makes the icon: nothing yet."""
-    return ""
+    """The app icon in the header (D-072), inline SVG at 36 px. The namespace attribute is
+    dropped: HTML does not need it, and the Report then names no outside address at all."""
+    svg = APP_ICON.read_text(encoding="utf-8").strip()
+    return (svg.replace(' xmlns="http://www.w3.org/2000/svg"', "", 1)
+            .replace('width="64" height="64"', 'width="36" height="36"', 1))
 
 
 def _timeline(result: RepairResult, flagged: Sequence[RepairedCue]) -> str:

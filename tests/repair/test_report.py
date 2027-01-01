@@ -228,6 +228,22 @@ def test_header_names_the_show_the_repaired_copy_and_when_it_was_repaired(folder
     assert "30 Dec 2026" in header and "22:41" in header
 
 
+def test_header_shows_the_app_icon_inline_with_no_outside_reference(folder):
+    """The app icon (D-072) is drawn inline in the header, from the same SVG as the builds' .icns
+    and .ico, so the Report stays one self-contained file (D-040)."""
+    _, out = repair_and_save(folder)
+    html, _ = report_of(out)
+    header = re.search(r"<header>(.*?)</header>", html, re.DOTALL).group(1)
+    svg = re.search(r"<svg\b[^>]*>.*?</svg>", header, re.DOTALL)
+    assert svg is not None and header.index("<svg") < header.index("<h1>")
+    icon = svg.group(0)
+    source = (Path(repair.__file__).parent.parent / "app-icon.svg").read_text(encoding="utf-8")
+    shapes = re.findall(r"<(?:rect|path)\b[^>]*>", source)
+    assert shapes and re.findall(r"<(?:rect|path)\b[^>]*>", icon) == shapes
+    assert 'aria-hidden="true"' in icon and 'width="36"' in icon
+    assert re.search(r"https?:|href|src=|<image|<use|url\(", icon) is None
+
+
 def test_save_repaired_dates_the_report_with_the_time_given(folder):
     result = repair.repair(show_path(folder), MAIN_SHOW, new_mix(folder))
     saved = repair.save_repaired(result, now=datetime(2027, 1, 2, 9, 5))
