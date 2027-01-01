@@ -89,3 +89,86 @@ def test_a_report_name_too_long_for_the_folder_leaves_no_repaired_show_behind(fo
         repair.save_repaired(result)
     assert "could not be saved" in refused.value.message
     assert sorted(p.name for p in (folder / "new mix").iterdir()) == [new_mix(folder).name]
+
+
+# Closing the app mid-save (D-075): a save either finishes or leaves nothing at all, not an
+# empty or half-written copy or report, and no temporary file.
+
+def _only_the_new_mix(folder):
+    return sorted(p.name for p in (folder / "new mix").iterdir()) == [new_mix(folder).name]
+
+
+def test_nothing_is_at_the_saved_names_until_both_files_are_complete(folder, monkeypatch):
+    from audiosequencer.repair import service
+    result = repair.repair(show_path(folder), MAIN_SHOW, new_mix(folder))
+    seen = []
+    real_report = service._report
+
+    def report(*args):
+        seen.append(sorted(p.name for p in (folder / "new mix").iterdir()
+                           if not p.name.startswith(".")))  # temporary files are hidden
+        return real_report(*args)
+    monkeypatch.setattr(service, "_report", report)
+    repair.save_repaired(result)
+    assert seen == [[new_mix(folder).name]]
+
+
+def test_abandoning_a_save_in_progress_leaves_nothing_behind(folder, monkeypatch):
+    from audiosequencer.repair import service
+    result = repair.repair(show_path(folder), MAIN_SHOW, new_mix(folder))
+    real_place = service._Save.place
+    reached, release, outcome = threading.Event(), threading.Event(), []
+
+    def place(self, temp, final):
+        placed = real_place(self, temp, final)
+        if final.suffix == ".qxw":  # the copy is in place, the report not yet: close now
+            reached.set()
+            release.wait(5)
+        return placed
+    monkeypatch.setattr(service._Save, "place", place)
+
+    def save():
+        try:
+            outcome.append(repair.save_repaired(result))
+        except Refusal as refused:
+            outcome.append(refused)
+    thread = threading.Thread(target=save)
+    thread.start()
+    assert reached.wait(5)
+    repair.abandon_saves()
+    assert _only_the_new_mix(folder)
+    release.set()
+    thread.join(5)
+    assert isinstance(outcome[0], Refusal)
+    assert _only_the_new_mix(folder)
+
+
+def test_abandoning_after_a_save_finished_keeps_it(folder):
+    result = repair.repair(show_path(folder), MAIN_SHOW, new_mix(folder))
+    saved = repair.save_repaired(result)
+    repair.abandon_saves()
+    assert saved.path.is_file() and saved.report_path.is_file()
+    assert repair.save_repaired(result).path.name == "Show (repaired 2).qxw"
+
+
+def test_a_failed_save_leaves_no_temporary_files(folder, monkeypatch):
+    from audiosequencer.repair import service
+    result = repair.repair(show_path(folder), MAIN_SHOW, new_mix(folder))
+
+    def broken(*args):
+        raise OSError("disk full")
+    monkeypatch.setattr(service, "_report", broken)
+    with pytest.raises(Refusal):
+        repair.save_repaired(result)
+    assert _only_the_new_mix(folder)
+
+
+def test_drives_without_hard_links_still_save_without_overwriting(folder, monkeypatch):
+    # FAT and exFAT USB drives, common for show files, cannot make hard links.
+    from audiosequencer.repair import service
+
+    def no_links(src, dst):
+        raise PermissionError("Operation not permitted")
+    monkeypatch.setattr(service.os, "link", no_links)
+    test_a_taken_name_is_numbered_and_never_overwritten(folder)
+    assert not [p for p in (folder / "new mix").iterdir() if p.name.startswith(".")]

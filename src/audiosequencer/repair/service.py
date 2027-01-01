@@ -6,6 +6,9 @@ refusal, so no exception text reaches the user (SPEC "Contracts").
 from __future__ import annotations
 
 import os
+import shutil
+import tempfile
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -206,62 +209,141 @@ def save_repaired(result: RepairResult, on_stage: StageListener | None = None,
     Mix's folder, so the relative audio path works (D-020), with ``<name> - report.html`` beside
     it.
 
-    When either name is taken it tries ``(repaired 2)``, ``(repaired 3)``… Both files are made
-    with exclusive create, so nothing that exists, the originals included (D-032), is ever
-    overwritten, even by two saves at once. ``on_stage`` is told ``Stage.SAVING``. ``now`` is the
-    time of the Repair the report gives (D-082); by default, the time of saving.
+    When either name is taken it tries ``(repaired 2)``, ``(repaired 3)``… Each file is written
+    whole under a temporary name and only then put in place, never over anything that exists,
+    the originals included (D-032), even by two saves at once. Nothing appears at the saved
+    names until both files are complete, and a save that fails or is abandoned (the window
+    closed, ``abandon_saves``) leaves nothing behind. ``on_stage`` is told ``Stage.SAVING``.
+    ``now`` is the time of the Repair the report gives (D-082); by default, the time of saving.
     """
     folder, stem = result.new_mix_path.parent, result.show_path.stem
 
     def run() -> SaveResult:
         (on_stage or _quiet)(Stage.SAVING)
-        for n in range(1, MAX_NUMBERED_NAMES + 1):
-            name = f"{stem} (repaired)" if n == 1 else f"{stem} (repaired {n})"
-            output_path = folder / f"{name}{result.show_path.suffix}"
-            report_path = folder / report_name(name)
+        when = now or datetime.now()
+        with _Save() as save:
             try:
-                if not _claim(output_path):
-                    continue
+                show_temp = save.temp(folder, result._render(folder).encode("utf-8"))
             except OSError:
                 raise _cannot_save(folder) from None
-            try:
-                claimed = _claim(report_path)
-            except OSError:
-                claimed = None
-            if claimed:
-                return _write(result, output_path, report_path, now or datetime.now())
-            try:  # the report name is taken, or cannot be made: give the show name back
-                output_path.unlink(missing_ok=True)
-            except OSError:
-                raise _cannot_save(folder) from None
-            if claimed is None:
-                raise _cannot_save(folder)
-        raise _cannot_save(folder)
+            for n in range(1, MAX_NUMBERED_NAMES + 1):
+                name = f"{stem} (repaired)" if n == 1 else f"{stem} (repaired {n})"
+                output_path = folder / f"{name}{result.show_path.suffix}"
+                report_path = folder / report_name(name)
+                _refuse_originals(result, output_path)
+                warnings = _save_warnings(result, output_path)
+                try:
+                    report_temp = save.temp(folder, _report(result, warnings, output_path, when))
+                    if not save.place(show_temp, output_path):
+                        continue
+                    if save.place(report_temp, report_path):
+                        save.finish()
+                        return SaveResult(output_path, warnings, report_path)
+                    save.take_back(output_path)  # the report name is taken: give the show name back
+                except OSError:
+                    raise _cannot_save(folder) from None
+            raise _cannot_save(folder)
     return _plainly("saving the repaired show", SaveFailed, run)
 
 
-def _claim(path: Path) -> bool:
-    """Create ``path`` empty if, and only if, nothing is there yet (atomic)."""
-    try:
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666))
-    except FileExistsError:
-        return False
-    return True
+def abandon_saves() -> None:
+    """Take back every save still in progress, because the app is closing during a Repair
+    (D-075): what they put in place and their temporary files are removed, and they can put
+    nothing more in place. Saves already finished are kept."""
+    with _SAVES_LOCK:
+        for save in list(_SAVES_IN_PROGRESS):
+            save.abandoned = True
+            save._remove(save.placed + save.temps)
+        _SAVES_IN_PROGRESS.clear()
 
 
-def _write(result: RepairResult, output_path: Path, report_path: Path,
-           now: datetime) -> SaveResult:
-    """Fill the two files just claimed; on failure remove them, so no half-saved copy is left."""
-    try:
-        _refuse_originals(result, output_path)
-        warnings = _save_warnings(result, output_path)
-        output_path.write_bytes(result._render(output_path.parent).encode("utf-8"))
-        report_path.write_bytes(_report(result, warnings, output_path, now))
-    except BaseException:
-        for path in (output_path, report_path):
-            path.unlink(missing_ok=True)
-        raise
-    return SaveResult(output_path, warnings, report_path)
+_SAVES_LOCK = threading.Lock()
+"""Held for every file a save writes or puts in place, and by ``abandon_saves``, so once a save is
+abandoned it cannot put anything more in place."""
+_SAVES_IN_PROGRESS: set[_Save] = set()
+
+
+class _Save:
+    """One save in progress: its temporary files and what it has put in place so far, so that a
+    failed or abandoned save can take them back."""
+
+    def __init__(self) -> None:
+        self.temps: list[Path] = []
+        self.placed: list[Path] = []
+        self.abandoned = False
+        self.finished = False
+
+    def __enter__(self) -> _Save:
+        with _SAVES_LOCK:
+            _SAVES_IN_PROGRESS.add(self)
+        return self
+
+    def __exit__(self, *exc) -> None:
+        with _SAVES_LOCK:
+            _SAVES_IN_PROGRESS.discard(self)
+            self._remove(self.temps + ([] if self.finished else self.placed))
+
+    def temp(self, folder: Path, data: bytes) -> Path:
+        """Write ``data`` whole to a new hidden file in ``folder`` (short name: it must fit where
+        the saved names barely do)."""
+        with _SAVES_LOCK:
+            self._check()
+            fd, name = tempfile.mkstemp(prefix=".AudioSequencer-", suffix=".partial", dir=folder)
+            path = Path(name)
+            self.temps.append(path)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            return path
+
+    def place(self, temp: Path, final: Path) -> bool:
+        """Put the complete ``temp`` at ``final`` if, and only if, nothing is there yet (atomic).
+        A hard link does it in one step; drives without hard links (FAT, exFAT) claim the name
+        with an exclusive create and then swap a complete copy in."""
+        with _SAVES_LOCK:
+            self._check()
+            try:
+                os.link(temp, final)
+            except FileExistsError:
+                return False
+            except OSError:
+                try:
+                    os.close(os.open(final, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666))
+                except FileExistsError:
+                    return False
+                self.placed.append(final)
+                fd, name = tempfile.mkstemp(prefix=".AudioSequencer-", suffix=".partial",
+                                            dir=final.parent)
+                os.close(fd)
+                copy = Path(name)
+                self.temps.append(copy)
+                shutil.copyfile(temp, copy)  # ``temp`` stays, for the next name if this one fails
+                os.replace(copy, final)
+                self.temps.remove(copy)
+                return True
+            self.placed.append(final)
+            return True
+
+    def take_back(self, final: Path) -> None:
+        with _SAVES_LOCK:
+            self.placed.remove(final)
+            self._remove([final])
+
+    def finish(self) -> None:
+        with _SAVES_LOCK:
+            self._check()
+            self.finished = True
+
+    def _check(self) -> None:
+        if self.abandoned:
+            raise SaveFailed("The save was stopped because the app was closing. Nothing was saved.")
+
+    @staticmethod
+    def _remove(paths: list[Path]) -> None:
+        for path in paths:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _cannot_save(folder: Path) -> SaveFailed:
@@ -274,8 +356,9 @@ def save(result: RepairResult, output_path: str | Path,
     """Write the repaired show to ``output_path`` and the report beside it (D-034).
 
     Refuses to write over the original show, the Old Mix or the New Mix (D-032), and warns
-    when ``output_path`` is not in the New Mix's folder (D-020). The app uses ``save_repaired``.
-    ``on_stage`` is told ``Stage.SAVING``. ``now`` is as for ``save_repaired``.
+    when ``output_path`` is not in the New Mix's folder (D-020). Each file is written whole
+    before it replaces anything at its name. The app uses ``save_repaired``. ``on_stage`` is
+    told ``Stage.SAVING``. ``now`` is as for ``save_repaired``.
     """
     output_path = Path(output_path)
     report_path = output_path.with_name(report_name(output_path.stem))
@@ -286,8 +369,16 @@ def save(result: RepairResult, output_path: str | Path,
         warnings = _save_warnings(result, output_path)
         text = result._render(output_path.parent)
         try:
-            output_path.write_bytes(text.encode("utf-8"))
-            report_path.write_bytes(_report(result, warnings, output_path, now or datetime.now()))
+            with _Save() as saving:
+                for data, path in ((text.encode("utf-8"), output_path),
+                                   (_report(result, warnings, output_path, now or datetime.now()),
+                                    report_path)):
+                    temp = saving.temp(path.parent, data)
+                    with _SAVES_LOCK:
+                        saving._check()
+                        os.replace(temp, path)
+                        saving.temps.remove(temp)
+                saving.finish()
         except OSError:
             raise SaveFailed(f"The repaired show could not be saved to {output_path}. Check "
                              "that the folder exists and you can write to it.") from None

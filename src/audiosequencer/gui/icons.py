@@ -19,7 +19,7 @@ APP_ICON_SIZES = (16, 32, 256)
 _MACOS_VIEWBOX = 'viewBox="-7.77 -7.77 79.54 79.54"'
 """macOS icon grid: the 64-unit rounded square drawn 824 px wide on a 1024 px canvas, as the
 other apps in the Dock are."""
-NAMES = ("check", "chevron", "new-mix", "refused", "show-file")
+NAMES = ("check", "chevron", "new-mix", "refused", "show-file", "warning")
 
 
 @lru_cache(maxsize=64)

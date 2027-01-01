@@ -81,15 +81,13 @@ def test_main_window_builds_and_closes():
 
 def assert_follows_palette(window: MainWindow, scheme: str) -> None:
     """Colours come from one app-wide stylesheet built from the design tokens for the system's
-    scheme (M5, D-084). No widget sets its own colours except the low-match banner (restyled with
-    the Result screen, #30), and no rich text carries colour (the old summary's ``color: #222``
-    was unreadable on a dark base)."""
+    scheme (M5, D-084). No widget sets its own colours (the low-match warning is in the app's
+    warning style, #30), and no rich text carries colour (the old summary's ``color: #222`` was
+    unreadable on a dark base)."""
     p = tokens.palette(scheme)
     assert app().styleSheet() == theme.stylesheet(p)
     assert window.styleSheet() == ""
     for w in window.findChildren(QWidget):
-        if w is window._banner:
-            continue
         assert "color" not in w.styleSheet() and "background" not in w.styleSheet(), w
         if isinstance(w, QTextEdit):
             assert "color" not in w.toHtml().lower(), w
@@ -131,15 +129,18 @@ def test_repair_saves_the_copy_beside_the_new_mix_and_offers_the_report_and_the_
     saved = folder / "new mix" / "Show (repaired).qxw"
     report = folder / "new mix" / "Show (repaired) - report.html"
     assert saved.is_file() and report.is_file()
-    shown = window._result_view.text()
-    assert saved.name in shown
-    assert "3 Moved, 1 Cut, 0 Flagged" in shown  # EXPECTED_LIGHTS: the Chaser at 27 s is cut
+    assert window.screen_name() == "result"
+    assert saved.name in window._result.saved.text()
+    # EXPECTED_LIGHTS: the Chaser at 27 s is cut
+    assert {k: v.text() for k, v in window._result.counts.items()} == {"Moved": "3", "Cut": "1", "Flagged": "0"}
     assert window._open_report_button.isEnabled() and window._reveal_button.isEnabled()
     window._open_report_button.click()
     window._reveal_button.click()
     assert desktop.opened == [report] and desktop.revealed == [saved]
     assert_follows_palette(window, system_scheme)
 
+    window._result.again_button.click()
+    window.choose_new_mix(new_mix(folder))
     window._repair_button.click()  # a second Repair never overwrites the first copy
     wait_for_repair(window)
     assert (folder / "new mix" / "Show (repaired 2).qxw").is_file()
@@ -154,20 +155,20 @@ def test_a_repair_with_flagged_cues_shows_the_count_without_extra_instructions(f
     window._repair_button.click()
     wait_for_repair(window)
 
-    shown = window._result_view.text()
-    assert "1 Flagged" in shown
+    assert window._result.counts["Flagged"].text() == "1"
+    shown = " ".join(label.text() for label in window._result.findChildren(QLabel))
     assert "unmute" not in shown.lower() and "Flagged Track" not in shown
     window.close()
 
 
-def test_the_status_line_names_each_stage_in_order_on_the_ui_thread(folder):
+def test_the_stage_line_names_each_stage_in_order_on_the_ui_thread(folder):
     window = MainWindow(desktop=FakeDesktop())
     window.choose_show_file(show_path(folder))
     window.choose_new_mix(new_mix(folder))
-    # Record the status line from the label's side, so the window's own stage slot is what runs
+    # Record the stage line from the label's side, so the window's own stage slot is what runs
     # (a slot overridden in a Python subclass is called on the emitting thread by PySide6).
     texts, threads = [], []
-    label = window._status
+    label = window._stage_line.name
 
     def recording_set_text(text: str) -> None:
         texts.append(text)
@@ -178,12 +179,12 @@ def test_the_status_line_names_each_stage_in_order_on_the_ui_thread(folder):
     window._repair_button.click()
     wait_for_repair(window)
 
-    stages = [t for t in texts if t.endswith("…") and t != "Starting…"]
+    stages = [t for t in texts if t != "Starting…"]
     assert stages == ["Reading the show…", "Loading the music…", "Matching old to new…",
                       "Placing Cues…", "Saving…"]
-    assert all(threads), "the status line was set off the UI thread"
+    assert all(threads), "the stage line was set off the UI thread"
     assert not any("%" in t for t in texts)
-    assert texts[-1].startswith("Repair done.")
+    assert window.screen_name() == "result"
     window.close()
 
 
@@ -197,11 +198,11 @@ def test_choosing_another_show_drops_the_result(tmp_path):
     window.choose_new_mix(tmp_path / "mix.wav")
     window._saved = object()  # stands in for a finished, saved Repair of the first Show
     window._update_controls()
-    assert window._open_report_button.isEnabled()
+    assert window._open_report_button.isEnabled() and window.screen_name() == "result"
     window._picker.setCurrentIndex(1)
     app().processEvents()
     assert window._saved is None
-    assert not window._open_report_button.isEnabled()
+    assert not window._open_report_button.isEnabled() and window.screen_name() == "inputs"
     window.close()
 
 
