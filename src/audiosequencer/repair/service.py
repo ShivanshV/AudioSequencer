@@ -126,6 +126,8 @@ class RepairResult:
     ``coverage_percent`` is the share of the Old Mix found in the New Mix.
     ``new_mix_start_ms`` is where the New Mix starts in Show time (where the first Audio Cue
     started), so New Mix times (``music_map``, ``gaps``) + ``new_mix_start_ms`` = Show time (D-079).
+    ``old_mix_length_ms`` is the length of the Old Mix the music was matched from (several Audio
+    Cues stitched in timeline order, D-029); it starts at the same Show time as the New Mix.
     """
 
     show_path: Path
@@ -135,6 +137,7 @@ class RepairResult:
     old_mix_paths: tuple[Path, ...]
     new_mix_length_ms: float
     new_mix_start_ms: float
+    old_mix_length_ms: float
     cues: tuple[RepairedCue, ...]
     music_map: MusicMap
     gaps: tuple[Gap, ...]
@@ -443,7 +446,8 @@ def _repair(show_path: Path, show_id: int, new_mix_path: Path,
     return RepairResult(
         show_path=show_path, show_id=show_id, show_name=show.name, new_mix_path=new_mix_path,
         old_mix_paths=tuple(a.path for a in show.audio_cues),
-        new_mix_length_ms=new.length_ms, new_mix_start_ms=new_mix_start_ms, cues=repaired,
+        new_mix_length_ms=new.length_ms, new_mix_start_ms=new_mix_start_ms,
+        old_mix_length_ms=old.length_ms, cues=repaired,
         music_map=music_map, gaps=music_map.gaps,
         coverage_percent=100.0 * music_map.fraction_found,
         warnings=_warnings(show, outcomes, repaired, music_map),

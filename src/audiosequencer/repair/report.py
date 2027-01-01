@@ -21,7 +21,7 @@ way round.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import fields
+from dataclasses import dataclass, fields
 from datetime import datetime
 from functools import lru_cache
 from html import escape
@@ -80,7 +80,8 @@ def render_report(result: RepairResult, save_warnings: Sequence[RepairWarning] =
     title = f'Repair report: "{result.show_name}"'
     return ("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-            f"<title>{escape(title)}</title>\n<style>{_css(len(flagged))}</style>\n</head>\n"
+            f"<title>{escape(title)}</title>\n"
+            f"<style>{_css(len(flagged), len(result.music_map.segments))}</style>\n</head>\n"
             f"<body>\n{body}\n</body>\n</html>\n")
 
 
@@ -100,9 +101,9 @@ def _icon() -> str:
 
 
 def _timeline(result: RepairResult, flagged: Sequence[RepairedCue]) -> str:
-    """The timeline picture (D-069, D-071), inline SVG in ``<figure class="map">``. Placeholder
-    until #29 draws it: nothing yet. Its Flagged markers follow the module docstring's contract."""
-    return ""
+    """The timeline picture (D-069, D-071), inline SVG in ``<figure class="map">``, drawn by
+    ``_picture`` below. Its Flagged markers follow the module docstring's contract."""
+    return _picture(result, flagged)
 
 
 # ---- above the fold ---------------------------------------------------------------------------
@@ -197,7 +198,7 @@ def _to_check(flagged: Sequence[RepairedCue]) -> str:
                 "was kept moved cleanly.</p></section>")
     cards = "".join(_card(j, cue) for j, cue in enumerate(flagged, start=1))
     hint = ("Each is a Cue on the muted Flagged Track at its proposed time: keep, move or delete "
-            "it, then unmute the&nbsp;track.")
+            "it, then unmute the&nbsp;track. Hover or click a card to find it on the picture.")
     return (f'<section id="to-check">{head}<p class="hint">{hint}</p>'
             f'<div class="cards">{cards}</div></section>')
 
@@ -262,9 +263,13 @@ def _music_map(result: RepairResult) -> str:
                    "to the thousandth of a second.", content)
 
 
-def _tape(n: int) -> str:
-    """A segment's number on its tape colour (D-080), cycled through the tape palette."""
-    return f'<span class="tape t{(n - 1) % len(tokens.LIGHT.tape) + 1}">{n}</span>'
+def _tape(n: int, *, link: bool = True) -> str:
+    """A segment's number on its tape colour (D-080), cycled through the tape palette; as a link,
+    it selects the segment on the timeline picture (D-086, D-092)."""
+    cls = f'class="tape t{(n - 1) % len(tokens.LIGHT.tape) + 1}"'
+    if link:
+        return f'<a href="#s{n}" {cls} aria-label="Show the times of section {n}">{n}</a>'
+    return f"<span {cls}>{n}</span>"
 
 
 def _every_cue(result: RepairResult) -> str:
@@ -354,7 +359,7 @@ def _vars(p: tokens.Palette) -> str:
 _FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'
 
 
-def _css(flagged: int) -> str:
+def _css(flagged: int, segments: int = 0) -> str:
     s = tokens.SPACING_PX
     t = tokens.TYPE_PX
     r = tokens.RADIUS_PX
@@ -444,12 +449,13 @@ td.muted {{ color: var(--muted); min-width: 22ch; }}
 .tape {{ display: inline-block; min-width: 20px; text-align: center; background: var(--c);
   color: var(--on-tape); font-weight: 800; font-size: {t["caption"]}px; padding: 0 3px; }}
 {_link_css(flagged)}
+{_picture_css(segments)}
 @media print {{
   :root {{ {_vars(tokens.LIGHT)} color-scheme: light; }}
   html {{ background: #fff; }} main {{ padding: 0; max-width: none; }}
   details::details-content {{ content-visibility: visible; display: contents; }}
   details:not([open]) > :not(summary) {{ display: block !important; }}
-  summary::before, .hint {{ display: none; }}
+  summary::before, .hint, .k-tip, .ro {{ display: none !important; }} .map {{ break-inside: avoid; }}
   .card, tr {{ break-inside: avoid; }} .scroll {{ overflow: visible; }}
 }}
 """
@@ -464,7 +470,348 @@ def _link_css(flagged: int) -> str:
             f"body:has(#c{j}:hover, #c{j}:focus-visible, #f{j}:target) #m{j} .guide "
             "{ opacity: 1; }\n"
             f"body:has(#c{j}:hover, #c{j}:focus-visible, #f{j}:target) #m{j} .tri "
-            "{ transform-box: fill-box; transform-origin: 50% 0; transform: scale(1.35); }\n"
+            "{ transform-box: fill-box; transform-origin: 50% 0; transform: scale(1.35); "
+            "opacity: 1; }\n"
             f"body:has(#m{j}:hover, #m{j}:focus-visible, #f{j}:target) #c{j} "
             "{ border-color: var(--flagged-mark); background: var(--flagged-tint); }")
+    return "\n".join(rules)
+
+
+# ---- the timeline picture ---------------------------------------------------------------------
+#
+# Two strips, Old Mix above and New Mix below, each scaled to its own length and both in Show time
+# (D-079): the Old Mix and the New Mix both start where the first Audio Cue starts. Colours come
+# from CSS classes, so the picture follows light, dark and print with the rest of the page.
+#
+# Selection (D-086): tape number i (on either strip, or in the Music Map table) links to the empty
+# anchor ``#s{i}`` pinned to the window, so it never scrolls; while ``#s{i}`` is the target, band i
+# is highlighted, the others dim, its times are marked on both axes (``.sel{i}``) and the panel
+# ``.ro{i}`` under the picture shows its exact times. "Clear" links to the empty anchor ``#clear``.
+
+_W = 920                    # the picture's own width; it scales with the page
+_PAD = 2                    # room for the outermost tape marks' edges
+_STRIP = 18                 # strip height
+_TAPE_W, _TAPE_H = 17, 12   # a tape mark
+_LANE = _TAPE_H + 3         # one row of tape marks; a second row only where marks would touch
+_TAPE_GAP = 10              # space between the tape marks and their strip (D-084)
+_BAND = 112                 # height the bands cross
+_MIN_REMOVED_MS = 250.0     # shorter stretches of old music with no band are not worth a title
+_TICK_STEPS_S = (5, 10, 15, 30, 60, 120, 300, 600, 1200)
+
+
+@dataclass(frozen=True)
+class _Layout:
+    flagged: bool
+
+    tick_old = 27
+    tape_old = tick_old + 8
+    old = tape_old + 2 * _LANE + _TAPE_GAP - 3
+    new = old + _STRIP + _BAND
+    tape_new = new + _STRIP + _TAPE_GAP
+
+    @property
+    def flag(self) -> float:
+        return self.tape_new + 2 * _LANE + 2
+
+    @property
+    def tick_new(self) -> float:
+        return (self.flag + 27) if self.flagged else (self.tape_new + 2 * _LANE + 14)
+
+    @property
+    def label_new(self) -> float:
+        return self.tick_new + 16
+
+    @property
+    def height(self) -> float:
+        return self.label_new + 5
+
+
+def _picture(result: RepairResult, flagged: Sequence[RepairedCue]) -> str:
+    segments = result.music_map.segments
+    start = result.new_mix_start_ms
+    old_len = max(result.old_mix_length_ms, 1.0)
+    new_len = max(result.new_mix_length_ms, 1.0)
+    lay = _Layout(bool(flagged))
+    span = _W - 2 * _PAD
+
+    def ox(ms: float) -> float:  # Old Mix time (from its start) to x
+        return _PAD + span * min(max(ms, 0.0), old_len) / old_len
+
+    def nx(ms: float) -> float:  # New Mix time (from its start) to x
+        return _PAD + span * min(max(ms, 0.0), new_len) / new_len
+
+    out = [f'<svg class="tl" viewBox="0 0 {_W} {lay.height:g}" aria-label="Where the old music '
+           'went: Old Mix above, New Mix below, one numbered band per matched section.">',
+           '<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" '
+           'patternTransform="rotate(45)"><rect width="6" height="6" class="f-strip"/>'
+           '<line x1="0" y1="0" x2="0" y2="6" class="s-hatch" stroke-width="2.2"/></pattern></defs>',
+           f'<text x="{_PAD}" y="11" class="lab">Old Mix · original Show time</text>',
+           f'<text x="{_PAD}" y="{lay.label_new:g}" class="lab">New Mix · Show time</text>']
+    step = _tick_step(max(old_len, new_len))
+    out += _ticks(start, old_len, step, ox, lay.tick_old)
+    out += _ticks(start, new_len, step, nx, lay.tick_new)
+
+    # Old strip: grey wherever no band leaves it; New strip: plain, with the Gaps hatched.
+    out.append(f'<rect x="{_PAD}" y="{lay.old}" width="{span}" height="{_STRIP}" class="f-removed"/>')
+    for a, b in _uncovered([(s.old.start_ms, s.old.end_ms) for s in segments], old_len):
+        out.append(f'<rect x="{ox(a):.1f}" y="{lay.old}" width="{max(1.0, ox(b) - ox(a)):.1f}" '
+                   f'height="{_STRIP}" class="removed"><title>Not in the New Mix: '
+                   f'{mss(a + start)} to {mss(b + start)}</title></rect>')
+    out.append(f'<rect x="{_PAD}" y="{lay.new}" width="{span}" height="{_STRIP}" class="f-strip"/>')
+    for g in result.gaps:
+        a, b = g.new.start_ms, g.new.end_ms
+        out.append(f'<rect x="{nx(a):.1f}" y="{lay.new}" width="{max(1.0, nx(b) - nx(a)):.1f}" '
+                   f'height="{_STRIP}" class="gap-mark" fill="url(#hatch)"><title>Gap: '
+                   f'{mss(a + start)} to {mss(b + start)}, no Cues yet</title></rect>')
+
+    bands, strips, labels, placed = [], [], [], []
+    for i, s in enumerate(segments, start=1):
+        k = (i - 1) % len(tokens.LIGHT.tape) + 1
+        unsure = " unsure" if s.confidence < LOW_CONFIDENCE else ""
+        speed = _speed_short(s.speed_ratio)
+        tip = (f"{i}: old {mss(s.old.start_ms + start)} to {mss(s.old.end_ms + start)}, now "
+               f"{mss(s.new.start_ms + start)} to {mss(s.new.end_ms + start)}"
+               + (f", {speed}" if speed else "") + (", unsure match" if unsure else ""))
+        a, b, c, d = ox(s.old.start_ms), ox(s.old.end_ms), nx(s.new.start_ms), nx(s.new.end_ms)
+        bands.append(f'<path d="M{a:.1f},{lay.old + _STRIP} L{b:.1f},{lay.old + _STRIP} '
+                     f'L{d:.1f},{lay.new} L{c:.1f},{lay.new} Z" class="band t{k} n{i}{unsure}">'
+                     f"<title>{tip}</title></path>")
+        for p, q, y in ((a, b, lay.old), (c, d, lay.new)):
+            strips.append(f'<rect x="{p:.1f}" y="{y}" width="{max(1.5, q - p):.1f}" '
+                          f'height="{_STRIP}" class="seg t{k} n{i}{unsure}"><title>{tip}</title></rect>')
+        if speed:
+            labels.append(_speed_label(speed, (a + b) / 2, (c + d) / 2, lay, placed))
+    out += bands + strips + labels
+
+    for which, xs in (("old", [ox((s.old.start_ms + s.old.end_ms) / 2) for s in segments]),
+                      ("new", [nx((s.new.start_ms + s.new.end_ms) / 2) for s in segments])):
+        out += _tapes(xs, which, lay)
+    for i, s in enumerate(segments, start=1):
+        out.append(_selected_times(i, s, start, ox, nx, lay))
+    for j, cue in enumerate(flagged, start=1):
+        out.append(_marker(j, cue, nx((cue.outcome.start_ms or 0.0) - start), lay))
+    out.append("</svg>")
+
+    anchors = "".join(f'<i id="s{i}" class="as"></i>' for i in range(1, len(segments) + 1))
+    return (f'<div class="anchors" aria-hidden="true">{anchors}<i id="clear"></i></div>'
+            f'<figure class="map"><div class="tlwrap">{"".join(out)}</div>'
+            f"{_panels(result)}{_key(result, flagged)}</figure>")
+
+
+def _tick_step(length_ms: float) -> int:
+    """The smallest step, in seconds, that gives at most 10 ticks along the longer strip."""
+    seconds = length_ms / 1000
+    return next((s for s in _TICK_STEPS_S if seconds / s <= 10), _TICK_STEPS_S[-1])
+
+
+def _ticks(start: float, length: float, step: int, x, y: float) -> list[str]:
+    """m:ss labels at whole steps of Show time along a strip that starts at ``start`` (D-079).
+    A strip that starts between steps also gets its own start labelled."""
+    out, first = [], -1e9
+    step_ms = step * 1000
+    if start % step_ms > 1:
+        out.append(f'<text x="{_PAD}" y="{y}" class="tick">{mss(start)}</text>')
+        first = _PAD + 40
+    k = -(-start // step_ms) * step_ms  # the first whole step at or after the start
+    while k <= start + length:
+        px = x(k - start)
+        if px >= first:
+            anchor = "start" if px < 16 else "end" if px > _W - 16 else "middle"
+            out.append(f'<text x="{px:.1f}" y="{y}" class="tick" text-anchor="{anchor}">'
+                       f"{mss(k)}</text>")
+        k += step_ms
+    return out
+
+
+def _uncovered(spans: Sequence[tuple[float, float]], length: float) -> list[tuple[float, float]]:
+    """The stretches of ``0..length`` that no span covers, leaving out slivers."""
+    out, at = [], 0.0
+    for a, b in sorted(spans):
+        if a - at >= _MIN_REMOVED_MS:
+            out.append((at, a))
+        at = max(at, b)
+    if length - at >= _MIN_REMOVED_MS:
+        out.append((at, length))
+    return out
+
+
+def _speed_short(ratio: float) -> str:
+    """A band's speed change: "4% faster"; under 1% to a tenth; nothing at the same speed."""
+    percent = abs(ratio - 1) * 100
+    if round(percent, 1) == 0:
+        return ""
+    amount = f"{percent:.0f}" if percent >= 0.95 else f"{percent:.1f}"
+    return f"{amount}% {'faster' if ratio > 1 else 'slower'}"
+
+
+def _speed_label(text: str, x_old: float, x_new: float, lay: _Layout,
+                 placed: list[tuple[float, float, float]]) -> str:
+    """On its band, at the first height where it touches no other speed label."""
+    middle, half = (lay.old + _STRIP + lay.new) / 2, len(text) * 2.9 + 4
+    for dy in (0, -22, 22, -44, 44):
+        share = .5 + dy / _BAND  # how far down the band: x follows the band at that height
+        x = x_old * (1 - share) + x_new * share
+        if all(abs(x - px) > half + ph or abs(middle + dy - py) > 14 for px, py, ph in placed):
+            break
+    placed.append((x, middle + dy, half))
+    return (f'<text x="{x:.1f}" y="{middle + dy + 4:.1f}" class="speed" text-anchor="middle">'
+            f"{text}</text>")
+
+
+def _rows(xs: Sequence[float]) -> list[int]:
+    """Tape marks go on the row by the strip unless they would touch the last mark there."""
+    last, rows = [-1e9, -1e9], [0] * len(xs)
+    for i in sorted(range(len(xs)), key=lambda i: xs[i]):
+        left = xs[i] - _TAPE_W / 2
+        row = 0 if left >= last[0] + 2 else 1 if left >= last[1] + 2 else 0
+        last[row] = xs[i] + _TAPE_W / 2
+        rows[i] = row
+    return rows
+
+
+def _tapes(xs: Sequence[float], which: str, lay: _Layout) -> list[str]:
+    out = []
+    for i, (x, row) in enumerate(zip(xs, _rows(xs)), start=1):
+        k = (i - 1) % len(tokens.LIGHT.tape) + 1
+        y = lay.tape_old + (1 - row) * _LANE if which == "old" else lay.tape_new + row * _LANE
+        x = min(max(x, _PAD + _TAPE_W / 2), _W - _PAD - _TAPE_W / 2)
+        out.append(f'<a href="#s{i}" class="tape t{k} n{i}" aria-label="Show the times of '
+                   f'section {i}"><rect x="{x - _TAPE_W / 2:.1f}" y="{y}" width="{_TAPE_W}" '
+                   f'height="{_TAPE_H}"/><text x="{x:.1f}" y="{y + 9.2:.1f}" '
+                   f'text-anchor="middle">{i}</text></a>')
+    return out
+
+
+def _selected_times(i: int, s, start: float, ox, nx, lay: _Layout) -> str:
+    """A selected segment's start and end, marked on both axes (D-086); hidden until selected."""
+    out = [f'<g class="sel sel{i}">']
+    for p0, p1, y, top, bottom, t0, t1 in (
+            (ox(s.old.start_ms), ox(s.old.end_ms), lay.tick_old, lay.tick_old + 4, lay.old,
+             s.old.start_ms, s.old.end_ms),
+            (nx(s.new.start_ms), nx(s.new.end_ms), lay.tick_new, lay.new + _STRIP,
+             lay.tick_new - 11, s.new.start_ms, s.new.end_ms)):
+        out.append(f'<line x1="{p0:.1f}" x2="{p0:.1f}" y1="{top}" y2="{bottom}"/>'
+                   f'<line x1="{p1:.1f}" x2="{p1:.1f}" y1="{top}" y2="{bottom}"/>'
+                   f'<text x="{max(p0 - 4, 30):.1f}" y="{y}" text-anchor="end">{mss(t0 + start)}</text>'
+                   f'<text x="{min(p1 + 4, _W - 30):.1f}" y="{y}">{mss(t1 + start)}</text>')
+    return "".join(out) + "</g>"
+
+
+def _marker(j: int, cue: RepairedCue, x: float, lay: _Layout) -> str:
+    """Flagged marker j at the Cue's proposed Show time (D-079, D-085): a caution tick through
+    the New Mix strip, a triangle in its own lane, and a guide up to the Old Mix when lit."""
+    time = mss(cue.outcome.start_ms or 0.0)
+    return (f'<a href="#f{j}" class="mk" id="m{j}"><title>Flagged: '
+            f"{escape(cue.function_name)}, {escape(cue.track_name)}, {time}</title>"
+            f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{lay.old + _STRIP}" y2="{lay.new}" class="guide"/>'
+            f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{lay.new - 3}" y2="{lay.new + _STRIP + 3}" '
+            f'class="tickf"/><path d="M{x:.1f},{lay.flag} l-5.5,9 h11 z" class="tri"/>'
+            f'<rect x="{x - 9:.1f}" y="{lay.flag - 3}" width="18" height="16" fill="transparent"/></a>')
+
+
+def _panels(result: RepairResult) -> str:
+    """One panel per segment under the picture, shown while it is selected (D-086): its exact
+    times in Show time, its speed and its match."""
+    start = result.new_mix_start_ms
+    out = []
+    for i, s in enumerate(result.music_map.segments, start=1):
+        out.append(
+            f'<div class="ro ro{i}">{_tape(i, link=False)}'
+            f"<span><small>Old Mix, original Show time</small><b>"
+            f"{_span(s.old.start_ms + start, s.old.end_ms + start)}</b></span>"
+            f"<span><small>New Mix, Show time</small><b>"
+            f"{_span(s.new.start_ms + start, s.new.end_ms + start)}</b></span>"
+            f"<span><small>Speed</small>{escape(_speed(s.speed_ratio))}</span>"
+            f"<span><small>Match</small>{'Sure' if s.confidence >= LOW_CONFIDENCE else 'Unsure'}"
+            f'</span><a href="#clear" class="clear">Clear</a></div>')
+    return "".join(out)
+
+
+def _key(result: RepairResult, flagged: Sequence[RepairedCue]) -> str:
+    """The picture's key: only the marks this picture has, and how to select a section."""
+    segments = result.music_map.segments
+    keys = []
+    if _uncovered([(s.old.start_ms, s.old.end_ms) for s in segments],
+                  max(result.old_mix_length_ms, 1.0)):
+        keys.append('<i class="k k-removed"></i>Not in the New Mix')
+    if result.gaps:
+        keys.append('<i class="k k-hatch"></i>Gap: no Cues yet')
+    if flagged:
+        keys.append('<i class="k k-flag"></i>Flagged Cue')
+    if any(s.confidence < LOW_CONFIDENCE for s in segments):
+        keys.append('<i class="k k-dash"></i>Unsure match')
+    if segments:
+        keys.append('<span class="k-tip">Click a number to see its times</span>')
+    return "<figcaption>" + "".join(k if k.startswith("<span") else f"<span>{k}</span>"
+                                    for k in keys) + "</figcaption>"
+
+
+def _picture_css(segments: int) -> str:
+    t = tokens.TYPE_PX
+    rules = [
+        ".tlwrap { overflow-x: auto; }",
+        ".tl { display: block; width: 100%; min-width: 680px; height: auto; overflow: visible; }",
+        f".tl .lab {{ font-size: {t['caption']}px; font-weight: 650; fill: var(--muted); }}",
+        f".tl .tick {{ font-size: {t['caption']}px; fill: var(--muted); }}",
+        ".f-strip { fill: var(--strip); } .f-removed, .removed { fill: var(--removed); }",
+        ".s-hatch { stroke: var(--hatch); }",
+        ".band { fill: var(--c); fill-opacity: var(--band-opacity); stroke: var(--c); "
+        "stroke-opacity: .55; stroke-width: .6; transition: fill-opacity .15s, stroke-opacity .15s; }",
+        ".band.unsure { fill-opacity: calc(var(--band-opacity) * .5); stroke-dasharray: 3 2; "
+        "stroke-opacity: .9; }",
+        ".seg { fill: var(--c); } .seg.unsure { fill-opacity: .55; }",
+        ".tape { cursor: pointer; } .tape rect { fill: var(--c); }",
+        ".tape text { font-size: 9.5px; font-weight: 800; fill: var(--on-tape); }",
+        ".tape:hover rect, .tape:focus-visible rect { stroke: var(--text); stroke-width: 1.5; }",
+        ".tape:focus-visible { outline: none; }",
+        f".speed {{ font-size: {t['caption'] - .5}px; font-weight: 650; fill: var(--text); "
+        "paint-order: stroke; stroke: var(--floor); stroke-width: 3px; }",
+        ".sel { display: none; } .sel line { stroke: var(--text); stroke-width: 1; "
+        "stroke-dasharray: 2 2; }",
+        f".sel text {{ font-size: {t['caption'] + .5}px; font-weight: 700; fill: var(--text); "
+        "paint-order: stroke; stroke: var(--floor); stroke-width: 4px; }",
+        "body:has(.as:target) .tl .tick { opacity: .2; }",
+        "body:has(.as:target) .band { fill-opacity: .07; stroke-opacity: .2; }",
+        "body:has(.as:target) .speed { opacity: .3; }",
+        ".mk .tri { fill: var(--flagged-mark); } .mk .tickf { stroke: var(--flagged-mark); "
+        "stroke-width: 2; }",
+        ".mk .guide { stroke: var(--flagged-mark); stroke-width: 1.5; stroke-dasharray: 3 2; "
+        "opacity: 0; transition: opacity .15s; }",
+        ".mk:hover .guide, .mk:focus-visible .guide { opacity: 1; }",
+        ".mk:hover .tri, .mk:focus-visible .tri { transform-box: fill-box; "
+        "transform-origin: 50% 0; transform: scale(1.35); }",
+        ".mk:focus-visible { outline: none; }",
+        ".ro { display: none; flex-wrap: wrap; align-items: center; gap: 6px 26px; "
+        "margin-top: 12px; padding: 10px 14px; background: var(--surface); "
+        f"border: 1px solid var(--line); border-radius: {tokens.RADIUS_PX}px; }}",
+        f".ro small {{ display: block; font-size: {t['caption']}px; font-weight: 650; "
+        "color: var(--muted); }",
+        f".ro b {{ font-size: {t['card']}px; font-weight: 650; }}",
+        f".ro .tape {{ font-size: {t['small']}px; padding: 2px 6px; }}",
+        f".ro .clear {{ margin-left: auto; color: var(--muted); font-size: {t['small'] + .5}px; "
+        "text-underline-offset: 3px; } .ro .clear:hover { color: var(--text); }",
+        "figcaption { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; "
+        f"font-size: {t['caption'] + .5}px; color: var(--muted); }}",
+        "figcaption span { display: inline-flex; align-items: center; gap: 6px; }",
+        ".k { width: 14px; height: 9px; display: inline-block; }",
+        ".k-removed { background: var(--removed); }",
+        ".k-hatch { background: repeating-linear-gradient(-45deg, var(--hatch) 0 2px, "
+        "var(--strip) 2px 5px); }",
+        ".k-flag { width: 0; height: 0; border: 5px solid transparent; "
+        "border-bottom: 8px solid var(--flagged-mark); border-top: 0; }",
+        ".k-dash { border: 1.3px dashed var(--muted); }",
+        "a.tape { text-decoration: none; }",
+        "td a.tape:hover, td a.tape:focus-visible { outline: 1.5px solid var(--text); "
+        "outline-offset: 1px; }",
+        # While a card is hovered or followed, the other markers step back (D-085).
+        ".mk .tri { transition: opacity .15s; }",
+        "body:has(.card:hover, .card:focus-visible, .anchors i[id^=\"f\"]:target) .mk .tri "
+        "{ opacity: .3; }",
+    ]
+    for i in range(1, segments + 1):
+        rules.append(f"body:has(#s{i}:target) .ro{i} {{ display: flex; }} "
+                     f"body:has(#s{i}:target) .sel{i} {{ display: inline; }} "
+                     f"body:has(#s{i}:target) .band.n{i} {{ fill-opacity: .6; stroke-opacity: 1; }} "
+                     f"body:has(#s{i}:target) .tape.n{i} rect {{ stroke: var(--text); "
+                     "stroke-width: 1.5; }")
     return "\n".join(rules)
